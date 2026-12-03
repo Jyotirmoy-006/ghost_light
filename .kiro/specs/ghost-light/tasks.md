@@ -81,4 +81,4 @@ Tick a task only after its check passes.
 - [x] T61 Feel: floating text, chain HUD, chime, shake, hit-stop, Widow art, bell/dawn audio (R86, R88)
 - [x] T62 Tutorial hints, first run only (R94)
 - [x] T63 PWA: manifest, icons, network-first service worker (R97)
-- [ ] T64 Verify: npm test, audit, e2e (updated for the new screens), screenshots, frame work measured, commit, push, Render live
+- [x] T64 Verify: npm test, audit, e2e (updated for the new screens), screenshots, frame work measured, commit, push, Render live
