@@ -15,6 +15,9 @@ camera image, and say nothing about how tracking performs on a real phone.
 | gameover.png | Game over, paired | rendered |
 | play-souls.png | Paired play, a Shade lit in the beam | rendered |
 | banish.png | Paired play, banish spiral after two hits | rendered |
+| dawn.png | Dawn after a cleared night, 3 charm choices, paired | rendered |
+| workshop.png | Workshop (6 upgrades), paired | rendered |
+| journal.png | Journal (souls met, omens), paired | rendered |
 | play-mouse.png | Play in mouse mode | not rendered (mouse mode) |
 | ambient-0.06.png / ambient-0.02.png / ambient-0.0066.png | Paired play at three ambient levels (comparison) | rendered |
 

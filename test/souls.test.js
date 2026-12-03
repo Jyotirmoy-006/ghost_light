@@ -49,7 +49,7 @@ test('R77: Wisp banished in 1 hit, Shade needs 2, Lurker 1; banish returns oil a
   assert.equal(s1.type, 'hurt'); assert.equal(s2.type, 'banish'); assert.equal(s2.points, 3);
   const [l1] = shootAt('lurker');
   assert.equal(l1.type, 'banish');
-  assert.deepEqual(f.counts, { wisp: 1, shade: 1, lurker: 1 });
+  assert.deepEqual(f.counts, { wisp: 1, shade: 1, lurker: 1, widow: 0 }); // widow: Step 5 boss, none here
   assert.equal(f.score, 6);
   assert.equal(f.shoot(null).type, 'miss');
   assert.equal(f.shoot({ x: NaN, y: 0.5 }).type, 'miss');

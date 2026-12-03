@@ -102,6 +102,49 @@ body.host .hud { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
 body.host .aim-lost { position: absolute; display: grid; place-items: center; font-size: 1.4rem;
   letter-spacing: 0.4em; font-variant: small-caps; }
 
+.hud-night { color: var(--bone); letter-spacing: 0.08em; white-space: nowrap; }
+.hud-score { color: var(--phosphor); letter-spacing: 0.08em; white-space: nowrap; }
+.hud-chain { min-width: 4.5em; color: var(--lantern); white-space: nowrap; display: inline-block;
+  transition: transform 120ms ease-out; }
+.hud-chain.bump { transform: scale(1.25); }
+body.host .hint { position: absolute; display: grid; place-items: center; text-align: center; padding: 0 1em;
+  background: rgba(4, 5, 6, 0.82); border: 1px solid #4a3a22; color: var(--bone); font-size: 1.1rem;
+  letter-spacing: 0.04em; }
+.hint kbd { font-family: var(--mono); font-size: 0.9em; color: var(--lantern); }
+
+/* Step 5 screens: title meta, dawn charms, workshop, journal */
+.meta { margin: 0; color: var(--lantern); letter-spacing: 0.06em; }
+.small-btn { font-size: 0.98rem; padding: 0.4em 1em; }
+.section-h { font-weight: 400; font-variant: small-caps; letter-spacing: 0.1em; color: var(--lantern); margin: 0.4em 0 0; font-size: 1.15rem; }
+.dawn-h { color: var(--lantern); }
+.charm-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); gap: 0.6em; width: 100%; }
+.charm { font: inherit; text-align: left; cursor: pointer; padding: 0.7em 0.9em; background: var(--soot);
+  color: var(--bone); border: 1px solid #4a3a22; display: flex; flex-direction: column; gap: 0.3em; }
+.charm:hover, .charm:focus-visible { border-color: var(--lantern); }
+.charm .charm-name { color: var(--lantern); font-variant: small-caps; letter-spacing: 0.08em; font-size: 1.1rem; }
+.charm .charm-text { font-size: 0.95rem; line-height: 1.4; }
+.upgrade-list { display: flex; flex-direction: column; gap: 0.45em; width: 100%; max-width: 36em; }
+.upgrade { display: grid; grid-template-columns: 1fr auto; gap: 0.2em 1em; align-items: center; text-align: left;
+  padding: 0.5em 0.8em; border: 1px solid var(--line); background: rgba(12, 14, 16, 0.85); }
+.upgrade .u-name { color: var(--lantern); font-variant: small-caps; letter-spacing: 0.08em; }
+.upgrade .u-text { font-size: 0.92rem; grid-column: 1; }
+.upgrade .u-level { font-size: 0.85rem; color: var(--phosphor); }
+.upgrade .btn { grid-row: 1 / span 3; grid-column: 2; font-size: 0.95rem; padding: 0.35em 0.9em; }
+.upgrade .btn[disabled] { opacity: 0.55; cursor: default; border-color: var(--line); color: var(--bone); background: var(--soot); }
+.card.journal { justify-content: flex-start; }
+.bestiary { display: grid; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr)); gap: 0.5em; width: 100%; text-align: left; }
+.beast { padding: 0.5em 0.8em; border: 1px solid var(--line); background: rgba(12, 14, 16, 0.85); }
+.beast h4 { margin: 0 0 0.2em; font-weight: 400; color: var(--phosphor); font-variant: small-caps; letter-spacing: 0.08em; }
+.beast p { margin: 0; font-size: 0.92rem; line-height: 1.4; }
+.beast.locked h4, .beast.locked p { color: #8f897a; }
+.omen-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr));
+  gap: 0.35em 0.8em; width: 100%; text-align: left; }
+.omen-list li { font-size: 0.92rem; line-height: 1.35; padding: 0.25em 0.5em; border-left: 2px solid var(--line); }
+.omen-list li.got { border-left-color: var(--lantern); }
+.omen-list li .o-name { color: var(--lantern); }
+.omen-list li.locked .o-name { color: #a39c8a; }
+.omen-list.compact { grid-template-columns: 1fr; max-width: 30em; }
+
 /* Mute / Reduce effects / Menu bar: on every screen. */
 .a11y-bar { position: fixed; z-index: 40; display: flex; gap: 0.5em; justify-content: center; align-items: center; }
 .chip { font: inherit; font-size: 0.95rem; padding: 0.25em 0.9em; cursor: pointer; background: var(--soot);
@@ -116,10 +159,12 @@ body.host .aim-lost { position: absolute; display: grid; place-items: center; fo
 .ledger h2 { color: var(--lantern); }
 .ledger-row { display: flex; gap: 0.7em; align-items: center; }
 .ledger-row input[type="range"] { flex: 1; accent-color: var(--lantern); }
+.ledger-row select { font: inherit; background: var(--soot); color: var(--bone); border: 1px solid #3a3226; padding: 0.25em 0.5em; }
 
 body.host .debug { position: fixed; z-index: 45; margin: 0; padding: 0.5em; font-size: 12px; line-height: 1.4;
   background: rgba(4, 5, 6, 0.85); color: var(--bone); pointer-events: none; }
 .toast { position: fixed; z-index: 45; padding: 0.4em 1em; background: var(--soot); color: var(--phosphor);
+  display: grid; place-items: center; text-align: center;
   border: 1px solid var(--line); }
 
 /* ================================ GUN (phone) ================================ */

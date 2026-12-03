@@ -50,16 +50,18 @@ export class Effects {
   }
 
   // proximity 0..1 (ghost closeness) sets the heartbeat rate; same formula as audio.js.
-  draw(ctx, dt, { reduce, proximity = 0, pulse = true }) {
+  draw(ctx, dt, { reduce, proximity = 0, pulse = true, grain = true }) {
     ctx.drawImage(this.vignette, 0, 0);
     if (reduce) return;
     ctx.drawImage(this.overlay, 0, 0);
-    // grain: shift the precomputed tile each frame
-    ctx.save();
-    ctx.translate((Math.random() * 128) | 0, (Math.random() * 128) | 0);
-    ctx.fillStyle = this.grainPattern;
-    ctx.fillRect(-128, -128, this.W + 256, this.H + 256);
-    ctx.restore();
+    // grain: shift the precomputed tile each frame (off at the lowest quality tier)
+    if (grain) {
+      ctx.save();
+      ctx.translate((Math.random() * 128) | 0, (Math.random() * 128) | 0);
+      ctx.fillStyle = this.grainPattern;
+      ctx.fillRect(-128, -128, this.W + 256, this.H + 256);
+      ctx.restore();
+    }
     if (!pulse) return;
     // heartbeat pulse in the vignette: interval 1.1 s -> 0.55 s as the ghost nears (< 2 Hz)
     const p = Math.max(0, Math.min(1, proximity));

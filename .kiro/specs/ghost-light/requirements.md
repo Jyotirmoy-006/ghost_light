@@ -224,3 +224,60 @@ scoring are unchanged.)
   lit; hit glints rate-limited to at most 3 per second.
 - R81: No per-frame allocation of gradients or canvases in the play loop (cached masks,
   pooled particles); frame work time measured before and after and reported.
+
+## Step 5 — a complete game: difficulty, nights, progression, realism, performance
+(Homography, marker acceptance, aim-history rules, protocol message formats and trial
+scoring are unchanged. The Calibrate trial keeps its fixed 15% targets and no aim assist.)
+### Difficulty
+- R82: Three difficulties: Easy (the default), Normal and Nightmare. Nightmare equals the
+  Step 4 tuning. Easy is gentler than the Step 5 proposal: souls 1.75x larger, soul
+  speed x0.55, Wisp flee speed x0.5, oil drain x0.55, refill x1.4, Lurker snuff 5% oil,
+  banish returns 12% oil, combo window 4.5 s, Lurkers first appear on night 3.
+  Normal sits between. Shades always need 2 strikes (one charm can lower it to 1).
+- R83: Difficulty is chosen in Settings, remembered, and applies from the next run.
+### Nights (run structure)
+- R84: A run is a sequence of nights. Night n has a banish quota (Easy 4 + 2(n−1),
+  Normal 5 + 2(n−1), Nightmare 6 + 2(n−1)); the soul mix widens with n (night 1 Wisps
+  only, night 2 adds Shades, then Lurkers); every 4th night is a Widow night.
+- R85: Clearing a night pauses play at Dawn: night summary, +35% oil, and a choice of one
+  of 3 charms (4 with the Keeper's Luck upgrade). The run ends when the oil reaches 0.
+- R86: The Widow is an original boss soul: large, several strikes (Easy 4, Normal 5,
+  Nightmare 6), blinks to a new place when struck, calls Wisps, 15 points. Like every
+  soul it never overlaps a seal keep-out (property-tested, banish growth included).
+### Scoring and feel
+- R87: Chain: each strike within the combo window extends the chain; the multiplier is
+  1 + floor(chain / 3), capped at 5; a miss breaks the chain. Points = soul points x
+  multiplier; clearing a night adds 10 x night x (0.5 + oil).
+- R88: Feedback on every strike: floating score text, rising chime with the chain, a
+  small screen shake and a 50 ms hit-stop on a banish. Reduce effects disables shake.
+  Still at most 3 flashes per second.
+### Progression (local only, no account, no network)
+- R89: Embers are earned per run (score / 4 + 5 per night cleared, upgrade multipliers)
+  and spent in the Workshop on permanent upgrades (oil reservoir, lens, Second Wick,
+  Keeper's Luck, Ember Hoard, Starting Charm). Costs rise per level.
+- R90: Charms are run-only upgrades (at least 10), each with a stack limit; offers never
+  include a maxed charm and never repeat within one offer.
+- R91: Omens (achievements, at least 10) unlock once, award embers and show a toast.
+  The Journal lists each soul type (with original lore, unlocked on first banish, count)
+  and every omen (locked/unlocked).
+- R92: Tonight's Haunting: a daily run seeded by the UTC date (same souls and charm offers
+  for everyone on that date), Normal difficulty, its own best score, +50% embers.
+- R93: The save lives in localStorage under one versioned key; invalid or tampered data
+  is repaired to defaults field by field, never throws; the Step 4 best score is migrated.
+  Settings has Reset progress (with a confirmation).
+- R94: First run teaches by doing: short hints (find, strike, shutter, Shade, Lurker,
+  chain), each shown once, placed in the centre column clear of every keep-out.
+### Realism
+- R95: The room uses bundled CC0 photo textures (Poly Haven: wallpaper, wood panelling,
+  floorboards), resized to 512 px JPEG and served from the origin, with credits in
+  THIRD_PARTY_NOTICES.md. Baked lighting: ambient occlusion in corners and under
+  furniture, a cool moonlight shaft from the window, a chandelier. If the textures fail to
+  load, the code-drawn room is used. The ambient level stays calibrated to L* about 6.
+### Performance and install
+- R96: An automatic quality governor measures frame time and lowers effects (dust count,
+  particle density, grain) when frames run long, and raises them back when there is
+  headroom; the tier and the frame work time show in the debug overlay. Measured, never
+  assumed.
+- R97: The host is installable (web app manifest, icons drawn in code, a network-first
+  service worker that never caches /api, /health or WebSocket traffic) and works offline
+  in mouse mode after one visit.

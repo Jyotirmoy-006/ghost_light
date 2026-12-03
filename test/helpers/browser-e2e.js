@@ -175,7 +175,8 @@ async function main() {
     check('mouse mode (title): seals NOT rendered', tA.opacity === 0 && !tA.drawn, sealSummary(tA));
     check('title: no UI box overlaps a quiet zone', tA.overlaps.length === 0, `${tA.boxes} boxes; overlaps: ${tA.overlaps.join(' ') || 'none'}`);
     const btns = await a.eval(`[...document.querySelectorAll('#screen-title button')].map((b) => b.textContent.trim())`);
-    check('title: buttons Light the lantern / Calibrate / Settings', JSON.stringify(btns) === JSON.stringify(['Light the lantern', 'Calibrate', 'Settings']), btns.join(' | '));
+    check('title: buttons Light the lantern / Tonight\'s Haunting / Workshop / Journal / Calibrate / Settings', JSON.stringify(btns) === JSON.stringify(['Light the lantern', "Tonight's Haunting", 'Workshop', 'Journal', 'Calibrate', 'Settings']), btns.join(' | '));
+    check('title: embers and best score line shown (fresh profile: 0)', await a.eval(`/Embers 0/.test(document.getElementById('title-meta').textContent) && /Best 0 \\(Easy\\)/.test(document.getElementById('title-meta').textContent)`), await a.eval(`document.getElementById('title-meta').textContent`));
     check('a11y: keyboard focus starts on "Light the lantern"', (await a.eval(`document.activeElement && document.activeElement.id`)) === 'btn-light');
     check('a11y: Mute / Reduce effects / Menu bar present on the title', await a.eval(`!document.getElementById('a11y-bar').hidden && !!document.getElementById('btn-mute') && !!document.getElementById('btn-reduce')`));
 
@@ -209,6 +210,8 @@ async function main() {
     check('play (mouse): beam reveals the room at the cursor, ambient elsewhere', lum(beam.centre) > lum(beam.far) * 2 && lum(beam.far) > 4, `centre rgb ${beam.centre.slice(0, 3)}, far rgb ${beam.far.slice(0, 3)}`);
     const plA = await a.eval(SEAL_STATE);
     check('play (mouse mode): seals NOT rendered; HUD clear of quiet zones', plA.opacity === 0 && !plA.drawn && plA.overlaps.length === 0, `${sealSummary(plA)}; overlaps ${plA.overlaps.join(' ') || 'none'}`);
+    const hintA = await a.waitFor(`(() => { const h = document.getElementById('hint'); return !h.hidden && h.textContent.trim() ? h.textContent.trim() : null; })()`, 3000, 100);
+    check('hints: first-run hint shown in the hint plate (clear of quiet zones)', !!hintA && plA.overlaps.length === 0, hintA || 'no hint');
     await a.screenshot('play-mouse.png');
     // ledger + debug FPS
     await a.key('Escape');
@@ -228,6 +231,8 @@ async function main() {
     report.ambientLayer = (dbg.match(/ambient luminance ([\d.]+)/) || [])[1];
     report.gpu = await a.eval(`(() => { try { const g = document.createElement('canvas').getContext('webgl'); const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); } catch (e) { return 'unknown'; } })()`);
     check('debug: render FPS and frame work time measured', report.fps.length === 2, `${dbg.split('\n')[0]} | GPU: ${report.gpu}`);
+    report.quality = (dbg.match(/quality (\w+)/) || [])[1];
+    check('room: CC0 photo textures loaded from this origin; quality governor active', /textures CC0 photo/.test(dbg) && !!report.quality, (dbg.split('\n').find((l) => /quality/.test(l)) || 'no quality line'));
     // reduce effects + mute from the play screen (keys)
     await a.key('r'); await a.key('m');
     check('a11y: keys R and M toggle Reduce effects and Mute', await a.eval(`document.getElementById('btn-reduce').getAttribute('aria-pressed') === 'true' && document.getElementById('btn-mute').getAttribute('aria-pressed') === 'true'`));
@@ -268,7 +273,32 @@ async function main() {
       check('calibrate export: 7 shots, 6 hits + 1 planned miss, scoring fields intact', shots.length === 7 && hits === planned &&
         shots.every((x) => ['timestamp', 'block', 'hit', 'errorPercentViewportHeight', 'markersSeen', 'trackingFps', 'roundTripMs', 'transport'].every((f) => f in x)), `${shots.length} shots, ${hits} hits`);
     } else check('calibrate: JSON export downloaded', false);
+    // ---- installable host (R97): manifest, active service worker, offline boot in mouse mode ----
+    const pwa = await a.eval(`(async () => { const m = await (await fetch('/manifest.webmanifest')).json();
+      const r = await navigator.serviceWorker.ready; return { name: m.name, icons: m.icons.length, display: m.display, sw: !!(r && r.active) }; })()`);
+    check('pwa: manifest valid (name, icons) and the service worker is active', pwa.name === 'Ghost Light' && pwa.icons >= 2 && pwa.sw, JSON.stringify(pwa));
     a.close();
+    {
+      // a separate tab, deliberately offline (its expected "room api failed" is not a page error)
+      const off = await newPage(browser, VW, VH);
+      await off.send('Network.enable');
+      await off.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      await off.send('Page.navigate', { url: `${BASE}/` });
+      const ok = await off.waitFor(`document.body.dataset.screen === 'title' && document.getElementById('title-h').textContent.trim() === 'Ghost Light' && !!document.getElementById('btn-light')`, 8000, 100);
+      let played = false;
+      if (ok) {
+        await sleep(300);
+        if (process.env.E2E_VERBOSE) console.log('  offline title:', JSON.stringify(await off.eval(`(() => { const b = document.getElementById('btn-light').getBoundingClientRect();
+          const t = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return { rect: [b.x, b.y, b.width, b.height].map(Math.round), top: t && (t.id || t.className || t.tagName), toast: document.getElementById('toast').textContent, hidden: document.getElementById('screen-title').hidden }; })()`)));
+        await off.clickSelector('#btn-light');
+        await off.waitFor(`document.body.dataset.screen === 'notice'`, 2000).then(() => off.clickSelector('#btn-notice-ok')).catch(() => {});
+        await off.waitFor(`document.body.dataset.screen === 'pairing'`, 3000);
+        await off.clickSelector('#btn-mouse');
+        played = await off.waitFor(`document.body.dataset.screen === 'play'`, 3000);
+      }
+      check('pwa: offline after one visit, the host boots and mouse play starts (pairing needs the network)', ok && played);
+      off.close();
+    }
 
     // ============ TAB B: paired via a synthetic gun (seals must show) ============
     const b = await newPage(browser, VW, VH);
@@ -356,6 +386,35 @@ async function main() {
         `score ${after.score}, soul ${after.st}, oil ${(oilA * 100).toFixed(1)}% -> ${(after.oil * 100).toFixed(1)}%`);
     } else check('souls: a Shade emerged', false);
     gunSim.setAim(0.5, 0.5);
+    // ---- Step 5: Easy is the default; a cleared night turns to Dawn with 3 charms ----
+    const r1 = await b.eval(`window.__gl.run()`);
+    check('difficulty: a fresh profile plays on Easy, night 1', r1 && r1.difficulty === 'easy' && r1.night === 1, JSON.stringify(r1));
+    await b.eval(`window.__gl.clearNight()`);
+    const dawn = await b.waitFor(`document.body.dataset.screen === 'dawn' && document.querySelectorAll('#charm-list .charm').length`, 4000, 100);
+    await sleep(300);
+    const dB = await b.eval(SEAL_STATE);
+    check('dawn: night cleared -> Dawn with 3 charm choices; seals still RENDERED; no overlaps', dawn === 3 && dB.opacity === 1 && dB.overlaps.length === 0,
+      `${dawn} charms; ${await b.eval(`document.getElementById('dawn-h').textContent`)}; overlaps ${dB.overlaps.join(' ') || 'none'}`);
+    await b.screenshot('dawn.png');
+    const charmName = await b.eval(`document.querySelector('#charm-list .charm .charm-name').textContent`);
+    await b.clickSelector('#charm-list .charm');
+    const r2 = await b.waitFor(`document.body.dataset.screen === 'play' && (() => { const r = window.__gl.run(); return r.night === 2 && r.charms.length === 1 ? r : null; })()`, 3000, 100);
+    check('dawn: choosing a charm starts night 2 holding it', !!r2, `took "${charmName}" -> ${JSON.stringify(r2)}`);
+    // ---- the Widow (boss) renders in the beam and blinks away when struck ----
+    await b.eval(`window.__gl.spawn('widow'); true`);
+    const wd = await b.waitFor(`(() => { const s = window.__gl.souls().find((q) => q.type === 'widow' && q.alpha >= 1 && q.state === 'drift'); return s || null; })()`, 6000, 100);
+    if (wd) {
+      gunSim.setAim(wd.x, wd.y);
+      await sleep(250);
+      const w1 = await b.eval(`window.__gl.souls().find((q) => q.id === ${wd.id})`);
+      await b.screenshot('widow.png');
+      gunSim.shoot(w1.x, w1.y);
+      await sleep(450);
+      const w2 = await b.eval(`window.__gl.souls().find((q) => q.id === ${wd.id}) || null`);
+      check('widow: drawn in the beam (screenshot widow.png); struck, she blinks to a new place', w1.lit && w2 && Math.hypot(w2.x - w1.x, w2.y - w1.y) > 0.01,
+        `lit ${w1.lit}; moved ${w2 ? Math.hypot(w2.x - w1.x, w2.y - w1.y).toFixed(3) : 'gone'}`);
+      gunSim.setAim(0.5, 0.5);
+    } else check('widow: emerged', false);
     const oil1 = await b.eval(`Number(document.getElementById('oil-bar').getAttribute('aria-valuenow'))`);
     await b.key('Escape');
     await b.waitFor(`(() => { const l = document.getElementById('ledger'); return !l.hidden && l.classList.contains('open') && getComputedStyle(l).transform === 'matrix(1, 0, 0, 1, 0, 0)'; })()`, 3000);
@@ -374,6 +433,22 @@ async function main() {
     check('game over: "The lantern goes out", stats, Light it again / Menu; seals RENDERED', gB.opacity === 1 && gB.drawn && gB.overlaps.length === 0 &&
       await b.eval(`/The lantern goes out/.test(document.getElementById('over-h').textContent) && !!document.getElementById('btn-again') && !!document.getElementById('btn-over-menu')`), sealSummary(gB));
     await b.screenshot('gameover.png'); report.gameover = sealSummary(gB);
+    const ov = await b.eval(`({ embers: document.getElementById('stat-embers').textContent, nights: document.getElementById('stat-nights').textContent, goal: document.getElementById('over-goal').textContent, omens: document.querySelectorAll('#over-omens li').length, saved: window.__gl.save().embers })`);
+    check('game over: embers earned and saved, nights survived, next goal, omens listed', /^\+\d+/.test(ov.embers) && ov.saved > 0 && ov.nights === '1' && ov.goal.length > 0 && ov.omens >= 1, JSON.stringify(ov));
+    await b.clickSelector('#btn-over-workshop');
+    const ws = await b.waitFor(`document.body.dataset.screen === 'workshop' && document.querySelectorAll('#upgrade-list .upgrade').length`, 3000, 100);
+    await sleep(200);
+    const wsB = await b.eval(SEAL_STATE);
+    check('workshop: 6 upgrades listed with costs; no overlaps', ws === 6 && wsB.overlaps.length === 0, `${ws} upgrades; embers ${await b.eval(`document.getElementById('ws-embers').textContent`)}; overlaps ${wsB.overlaps.join(' ') || 'none'}`);
+    await b.screenshot('workshop.png');
+    await b.clickSelector('#btn-ws-back');
+    await b.waitFor(`document.body.dataset.screen === 'title'`, 3000);
+    await b.clickSelector('#btn-journal');
+    const jr = await b.waitFor(`document.body.dataset.screen === 'journal' && ({ beasts: document.querySelectorAll('#bestiary .beast').length, met: document.querySelectorAll('#bestiary .beast:not(.locked)').length, omens: document.querySelectorAll('#omen-list li').length, got: document.querySelectorAll('#omen-list li.got').length })`, 3000, 100);
+    await sleep(200);
+    const jB = await b.eval(SEAL_STATE);
+    check('journal: 4 soul entries (met ones unlocked), at least 10 omens, earned ones marked; no overlaps', jr && jr.beasts === 4 && jr.met >= 1 && jr.omens >= 10 && jr.got >= 1 && jB.overlaps.length === 0, `${JSON.stringify(jr)}; overlaps ${jB.overlaps.join(' ') || 'none'}`);
+    await b.screenshot('journal.png');
     gunSim.close(); gunSim = null;
     b.close();
 
@@ -388,6 +463,8 @@ async function main() {
     await gun.send('Browser.grantPermissions', { permissions: ['videoCapture'], origin: BASE }).catch(() => {});
     await gun.send('Page.navigate', { url: `${BASE}/gun?room=${room2}` });
     check('gun: /gun?room=CODE loads with the bundled font', await gun.waitFor(`!!document.getElementById('trigger') && document.fonts.ready.then(() => document.fonts.check('16px "IM Fell English"'))`, 8000));
+    // the module must have wired the button before it is tapped (a person cannot tap faster than that)
+    await gun.waitFor(`typeof document.getElementById('begin').onclick === 'function'`, 8000, 50);
     await gun.clickSelector('#begin');
     await sleep(2500);
     const tap = await gun.eval(`(() => { const out = [];

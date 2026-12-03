@@ -2,7 +2,7 @@
 // Performance rules (R81): no gradients or canvases are created per frame. Glows and dots
 // are sprites cached at resize; particles live in a fixed pool and are reused.
 
-import { SOUL_TYPES } from '../shared/souls.js';
+import { BANISH_SECONDS } from '../shared/souls.js';
 import { circleClear } from '../shared/ui-layout.js';
 
 const POOL = 320;
@@ -22,6 +22,18 @@ export class SoulRenderer {
     this.dust = Array.from({ length: DUST }, () => ({ x: Math.random(), y: Math.random(), vx: 0, vy: 0, s: 0, p: Math.random() * 10 }));
     for (const d of this.dust) { d.vx = (Math.random() - 0.5) * 0.004; d.vy = -0.002 - Math.random() * 0.004; d.s = 0.6 + Math.random() * 1.6; }
     this.emitAcc = new Map();
+    this.dustCount = DUST;
+    this.particleRate = 1;
+    this.texts = Array.from({ length: 10 }, () => ({ live: false }));
+  }
+
+  // Quality tier settings from shared/quality.js (R96).
+  setQuality(q) { this.dustCount = Math.min(DUST, q.dust); this.particleRate = q.particleRate; }
+
+  // Floating score text at a normalised position (pooled; never allocates per frame).
+  popText(nx, ny, text, kind = 'score') {
+    const t = this.texts.find((q) => !q.live) || this.texts[0];
+    t.live = true; t.x = nx * this.W; t.y = ny * this.H; t.text = text; t.kind = kind; t.age = 0;
   }
 
   resize(W, H) {
@@ -46,11 +58,11 @@ export class SoulRenderer {
     const { W, H } = this;
     const s = e.soul;
     if (!s) return;
-    const x = s.x * W, y = s.y * H, r = SOUL_TYPES[s.type].r * H;
+    const x = s.x * W, y = s.y * H, r = s.r * H;
     if (e.type === 'banish') {
       // the soul is torn into motes that spiral into the lantern
       const cx = (aim ? aim.x : s.x) * W, cy = (aim ? aim.y : s.y) * H;
-      const n = s.type === 'shade' ? 46 : 32;
+      const n = Math.max(10, Math.round((s.type === 'widow' ? 80 : s.type === 'shade' ? 46 : 32) * this.particleRate));
       for (let i = 0; i < n; i++) {
         const ang = (i / n) * Math.PI * 2;
         const rad = r * (0.6 + Math.random() * 1.2);
@@ -70,11 +82,11 @@ export class SoulRenderer {
     // ectoplasm trails: each soul sheds a few motes per second behind it
     for (const s of field.souls) {
       if (s.state === 'banishing') continue;
-      const rate = s.type === 'wisp' ? 14 : s.type === 'shade' ? 9 : 5;
+      const rate = (s.type === 'wisp' ? 14 : s.type === 'shade' || s.type === 'widow' ? 9 : 5) * this.particleRate;
       const acc = (this.emitAcc.get(s.id) || 0) + dt * rate * s.alpha;
       let n = Math.floor(acc);
       this.emitAcc.set(s.id, acc - n);
-      const r = SOUL_TYPES[s.type].r * H;
+      const r = s.r * H;
       while (n-- > 0) {
         this._emit('ecto', s.x * W - s.vx * W * 0.3 + (Math.random() - 0.5) * r, s.y * H + r * 0.6,
           -s.vx * W * 0.2 + (Math.random() - 0.5) * H * 0.02, -H * (0.01 + Math.random() * 0.03), 0.9 + Math.random() * 0.6, 1.5 + Math.random() * 2.5);
@@ -98,6 +110,7 @@ export class SoulRenderer {
         p.px = p.x; p.py = p.y;
       }
     }
+    for (const tx of this.texts) if (tx.live && (tx.age += dt) > 1.1) tx.live = false;
     for (const d of this.dust) {
       d.p += dt;
       d.x += (d.vx + Math.sin(d.p * 0.7) * 0.002) * dt; d.y += d.vy * dt;
@@ -110,7 +123,8 @@ export class SoulRenderer {
   drawInBeam(bc, ox, oy, field, aim, t) {
     const { W, H } = this;
     bc.globalCompositeOperation = 'lighter';
-    for (const d of this.dust) {
+    for (let i = 0; i < this.dustCount; i++) {
+      const d = this.dust[i];
       const x = d.x * W - ox, y = d.y * H - oy;
       if (x < -4 || y < -4 || x > bc.canvas.width + 4 || y > bc.canvas.height + 4) continue;
       bc.globalAlpha = 0.25 + 0.25 * Math.sin(d.p * 2.3);
@@ -133,10 +147,10 @@ export class SoulRenderer {
 
   _drawSoul(c, s, ox, oy, aim, t) {
     const { W, H } = this;
-    const T = SOUL_TYPES[s.type];
-    const banishK = s.state === 'banishing' ? Math.min(1, s.t / 1.1) : 0;
+    const widow = s.type === 'widow';
+    const banishK = s.state === 'banishing' ? Math.min(1, s.t / BANISH_SECONDS) : 0;
     const grow = 1 + banishK * 0.6;
-    const r = T.r * H * grow;
+    const r = s.r * H * grow;
     const shake = s.hurt > 0 ? Math.sin(t * 70) * r * 0.12 * (s.hurt / 0.6) : 0;
     const x = s.x * W - ox + shake, y = s.y * H - oy + Math.sin(s.phase * 1.7) * r * 0.08; // gentle bob
     const alpha = s.alpha * (1 - banishK) * (1 - banishK); // torn away quickly while the motes spiral out
@@ -150,8 +164,8 @@ export class SoulRenderer {
     let tx = (sp > 1 ? -(s.vx * W) / sp : 0) * 0.55, ty = (sp > 1 ? -(s.vy * H) / sp : 0) * 0.55 + 1;
     const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
     const nx = -ty, ny = tx; // tail normal
-    const len = r * (s.type === 'wisp' ? 2.7 : s.type === 'shade' ? 2.1 : 1.4);
-    const wide = s.type === 'shade' ? 1.2 : s.type === 'lurker' ? 1.05 : 0.9;
+    const len = r * (s.type === 'wisp' ? 2.7 : s.type === 'shade' ? 2.1 : widow ? 1.25 : 1.4);
+    const wide = s.type === 'shade' ? 1.2 : widow ? 1.05 : s.type === 'lurker' ? 1.05 : 0.9;
     // outline points: head arc, then both sides of the wavering tail
     const pts = [];
     const ha = Math.atan2(ty, tx);
@@ -168,7 +182,7 @@ export class SoulRenderer {
     for (let i = N; i >= 1; i--) {                                   // other side, back up
       const k = i / N, w = r * wide * (1 - k * 0.8);
       const wave = Math.sin(t * 3.4 + i * 0.8 + s.id + 1.3) * r * 0.32 * k;
-      const tatter = s.type === 'shade' && i > 2 ? Math.sin(i * 2.7 + t * 2) * r * 0.14 : 0; // ragged hem
+      const tatter = (s.type === 'shade' || widow) && i > 2 ? Math.sin(i * 2.7 + t * 2) * r * 0.14 : 0; // ragged hem
       pts.push([x + tx * len * k + nx * (w + wave + tatter), y + ty * len * k + ny * (w + wave + tatter)]);
     }
     // smooth closed curve through the midpoints (no straight facets)
@@ -182,8 +196,8 @@ export class SoulRenderer {
       }
       c.closePath();
     };
-    const body = s.type === 'shade' ? '#6f9c92' : s.type === 'lurker' ? '#88b4a4' : '#b8e0d2';
-    const baseA = s.type === 'wisp' ? 0.5 : s.type === 'shade' ? 0.62 : 0.7;
+    const body = widow ? '#a7c9c0' : s.type === 'shade' ? '#6f9c92' : s.type === 'lurker' ? '#88b4a4' : '#b8e0d2';
+    const baseA = s.type === 'wisp' ? 0.5 : s.type === 'shade' ? 0.62 : widow ? 0.66 : 0.7;
     trace();
     // feathered edge: a soft wide stroke first, then the body itself
     c.globalAlpha = alpha * baseA * 0.35;
@@ -222,7 +236,40 @@ export class SoulRenderer {
       c.fillStyle = '#040506';
       c.beginPath(); c.ellipse(x, y + r * 0.3, r * 0.07 * (0.6 + scream), r * (0.1 + 0.32 * scream), 0, 0, Math.PI * 2); c.fill();
     }
+    if (widow) this._drawVeil(c, s, x, y, r, alpha, t);
     c.globalAlpha = 1;
+  }
+
+  // The Widow: a mourning veil over the head, falling in strands past the shoulders, a band of
+  // dark lace across the eyes, and one faint pip per strike she can still take.
+  _drawVeil(c, s, x, y, r, alpha, t) {
+    c.globalAlpha = alpha * 0.55;
+    c.fillStyle = '#101614';
+    c.beginPath();
+    c.moveTo(x - r * 1.25, y + r * 0.9);
+    c.quadraticCurveTo(x - r * 1.2, y - r * 1.25, x, y - r * 1.15);
+    c.quadraticCurveTo(x + r * 1.2, y - r * 1.25, x + r * 1.25, y + r * 0.9);
+    c.quadraticCurveTo(x + r * 0.7, y + r * 0.1 + Math.sin(t * 1.3 + s.id) * r * 0.06, x + r * 0.55, y - r * 0.2);
+    c.quadraticCurveTo(x, y - r * 0.8, x - r * 0.55, y - r * 0.2);
+    c.quadraticCurveTo(x - r * 0.7, y + r * 0.1 + Math.sin(t * 1.1 + s.id) * r * 0.06, x - r * 1.25, y + r * 0.9);
+    c.fill();
+    c.strokeStyle = '#0b100e'; c.lineWidth = Math.max(1, r * 0.03);
+    for (let i = -3; i <= 3; i++) {                     // veil strands
+      const sx = x + i * r * 0.32, sway = Math.sin(t * 1.7 + i + s.id) * r * 0.08;
+      c.beginPath(); c.moveTo(sx, y - r * 0.9 + Math.abs(i) * r * 0.08);
+      c.quadraticCurveTo(sx + sway, y + r * 0.4, sx + sway * 1.6, y + r * (1.1 + 0.15 * Math.abs(Math.sin(i * 1.7)))); c.stroke();
+    }
+    c.globalAlpha = alpha * 0.45;                        // lace across the eyes
+    c.fillStyle = '#05080a';
+    c.fillRect(x - r * 0.55, y - r * 0.3, r * 1.1, r * 0.22);
+    if (s.state !== 'banishing' && s.maxHp > 1) {
+      c.globalAlpha = alpha * 0.8;
+      const n = s.maxHp, gap = r * 0.22, x0 = x - ((n - 1) * gap) / 2;
+      for (let i = 0; i < n; i++) {
+        const pr = r * (i < s.hp ? 0.09 : 0.05);
+        c.drawImage(this.eye, x0 + i * gap - pr, y - r * 1.45 - pr, pr * 2, pr * 2);
+      }
+    }
   }
 
   // Drawn on the scene ABOVE the beam: banish spirals, embers, smoke, Lurker eyes in the
@@ -245,11 +292,25 @@ export class SoulRenderer {
     }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
+    // floating score text (rises and fades over ~1 s; amber for points, red for lost chains)
+    ctx.textAlign = 'center';
+    for (const tx of this.texts) {
+      if (!tx.live) continue;
+      const k = tx.age / 1.1;
+      ctx.globalAlpha = Math.max(0, 1 - k * k);
+      ctx.font = `${Math.round(H * (tx.kind === 'big' ? 0.05 : 0.034))}px 'IM Fell English', Georgia, serif`;
+      ctx.fillStyle = tx.kind === 'lost' ? '#d8d0b8' : tx.kind === 'big' ? '#f6c77f' : '#f0b45a';
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = Math.max(2, H * 0.004);
+      const y = tx.y - H * 0.07 * k;
+      ctx.strokeText(tx.text, tx.x, y);
+      ctx.fillText(tx.text, tx.x, y);
+    }
+    ctx.globalAlpha = 1;
     // Lurker eyes glint in the darkness (only while unlit) — the one thing you can see
     for (const s of field.souls) {
       if (s.type !== 'lurker' || s.lit || s.state !== 'drift') continue;
       const glint = reduce ? 0.5 : 0.35 + 0.25 * Math.sin(t * 2.2 + s.id);
-      const r = SOUL_TYPES.lurker.r * H, x = s.x * W, y = s.y * H - r * 0.18, pr = r * 0.12;
+      const r = s.r * H, x = s.x * W, y = s.y * H - r * 0.18, pr = r * 0.12;
       ctx.globalAlpha = glint * s.alpha;
       ctx.drawImage(this.eye, x - r * 0.3 - pr, y - pr, pr * 2, pr * 2);
       ctx.drawImage(this.eye, x + r * 0.3 - pr, y - pr, pr * 2, pr * 2);

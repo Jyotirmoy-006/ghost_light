@@ -45,6 +45,7 @@ export function uiRects(aspect) {
     calibPanel: inColumn(aspect, 0.015, 0.3, 1.1),  // calibration controls (hidden during a block)
     debug: inColumn(aspect, 0.5, 0.3, 0.55),        // debug overlay (read-only)
     toast: inColumn(aspect, 0.1, 0.06, 0.5),        // "Lantern bound" etc.
+    hint: inColumn(aspect, 0.755, 0.065, 0.9),      // first-run hints (play only, Step 5)
   };
 }
 

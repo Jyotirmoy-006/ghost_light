@@ -36,6 +36,14 @@ lantern beam. Ghosts are visible only inside the beam.
   difficulty ramp, local best score, atmosphere (dust motes, portrait eyes). Still no
   story or levels. Untouchable: homography, acceptance, aim-history rules, protocol
   message formats, trial scoring.
+- Step 5 (current): a complete, replayable game. Difficulty (Easy default, Normal,
+  Nightmare), nights with quotas and Dawn charm choices, chain scoring, a boss soul (the
+  Widow), Embers and a Workshop of permanent upgrades, omens and a Journal, a daily seeded
+  run, first-run hints, a more realistic room (bundled CC0 Poly Haven textures plus baked
+  lighting), an automatic quality governor, and an installable host (PWA). All progress
+  is local (localStorage); no accounts, no payments, no analytics. Untouchable: the same
+  list as Step 4; the Calibrate trial stays fixed-size with no aim assist.
+- Selling: no payment code is added without the user's explicit approval.
 
 ## Concept
 The player is alone in a dead house with an oil lantern. The four corner seals are wards

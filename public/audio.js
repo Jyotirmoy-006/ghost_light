@@ -17,13 +17,82 @@ export class GhostAudio {
     if (!AC) return;
     this.ctx = new AC();
     this._master = this.ctx.createGain();
-    this._master.gain.value = this.muted ? 0 : 0.8;
+    this._master.gain.value = this.muted ? 0 : (this.volume != null ? this.volume : 0.8);
     this._master.connect(this.ctx.destination);
     this._whisperBus = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain();
     this._whisperBus.connect(this._master);
   }
 
-  setMuted(m) { this.muted = m; if (this._master) this._master.gain.value = m ? 0 : 0.8; }
+  setMuted(m) { this.muted = m; this._applyGain(); }
+
+  // volume 0..1 (Settings). Muted always wins.
+  setVolume(v) { this.volume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8; this._applyGain(); }
+
+  _applyGain() { if (this._master) this._master.gain.value = this.muted ? 0 : (this.volume != null ? this.volume : 0.8); }
+
+  // A soft glass chime on every strike; rises a step with each chain multiplier (Step 5).
+  chime(level = 1) {
+    if (!this.ctx) return;
+    const t = this.now();
+    const steps = [0, 3, 5, 7, 10];                         // minor pentatonic: eerie, never bright
+    const f = 520 * Math.pow(2, steps[Math.max(0, Math.min(4, level - 1))] / 12);
+    for (const [mul, v] of [[1, 0.05], [2.01, 0.018]]) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f * mul;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+      o.connect(g).connect(this._master); o.start(t); o.stop(t + 0.75);
+    }
+  }
+
+  // A distant church bell at nightfall: inharmonic partials, long decay.
+  bell() {
+    if (!this.ctx) return;
+    const t = this.now();
+    for (const [mul, v, d] of [[1, 0.07, 3.5], [2.76, 0.03, 2.2], [5.4, 0.015, 1.2], [0.5, 0.04, 4]]) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.value = 196 * mul;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g).connect(this._master); o.start(t); o.stop(t + d + 0.05);
+    }
+  }
+
+  // Dawn: a slow, soft major chord swelling in (relief, not triumph).
+  dawn() {
+    if (!this.ctx) return;
+    const t = this.now();
+    for (const f of [220, 277.2, 329.6, 440]) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.025, t + 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + 3);
+      o.connect(g).connect(this._master); o.start(t); o.stop(t + 3.05);
+    }
+  }
+
+  // An omen unlocked: two low notes, a fifth apart.
+  omen() {
+    if (!this.ctx) return;
+    const t = this.now();
+    [[293.7, 0], [440, 0.18]].forEach(([f, d]) => {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.06, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 1.1);
+      o.connect(g).connect(this._master); o.start(t + d); o.stop(t + d + 1.15);
+    });
+  }
+
+  // The Widow's wail when she blinks away.
+  wail() {
+    if (!this.ctx) return;
+    const t = this.now();
+    const o = this.ctx.createOscillator(), vib = this.ctx.createOscillator(), vg = this.ctx.createGain(), g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(620, t); o.frequency.exponentialRampToValueAtTime(380, t + 0.8);
+    vib.frequency.value = 5.5; vg.gain.value = 18;
+    vib.connect(vg).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    o.connect(g).connect(this._master);
+    o.start(t); vib.start(t); o.stop(t + 0.95); vib.stop(t + 0.95);
+  }
 
   now() { return this.ctx ? this.ctx.currentTime : 0; }
 
@@ -90,7 +159,7 @@ export class GhostAudio {
 
   // Dissolve cry: descending FM tone.
   cry(type = 'wisp') {
-    const base = type === 'shade' ? 330 : type === 'lurker' ? 470 : 660; // deeper for bigger souls
+    const base = type === 'widow' ? 220 : type === 'shade' ? 330 : type === 'lurker' ? 470 : 660; // deeper for bigger souls
     if (!this.ctx) return;
     const t = this.now();
     const o = this.ctx.createOscillator();

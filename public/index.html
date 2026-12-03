@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ghost Light</title>
-<link rel="icon" href="data:,">
+<meta name="description" content="A haunted-house light-gun game. Your phone is the lantern.">
+<meta name="theme-color" content="#040506">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
 <link rel="preload" href="/fonts/im-fell-english-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
 </head>
@@ -18,13 +22,19 @@
       <canvas id="candle" class="candle" width="120" height="160" aria-hidden="true"></canvas>
       <h1 id="title-h" class="engraved">Ghost Light</h1>
       <p class="subtitle">Point. Reveal. Banish.</p>
+      <p id="title-meta" class="meta num" aria-live="polite"></p>
       <div class="stack">
         <button id="btn-light" class="btn primary">Light the lantern</button>
-        <button id="btn-calibrate" class="btn">Calibrate</button>
-        <button id="btn-settings" class="btn">Settings</button>
+        <button id="btn-daily" class="btn">Tonight's Haunting</button>
       </div>
-      <p class="small">A phone becomes your lantern. It aims by watching the four wards in the
-      corners of this screen through its camera. No camera image ever leaves the phone.</p>
+      <div class="row">
+        <button id="btn-workshop" class="btn small-btn">Workshop</button>
+        <button id="btn-journal" class="btn small-btn">Journal</button>
+        <button id="btn-calibrate" class="btn small-btn">Calibrate</button>
+        <button id="btn-settings" class="btn small-btn">Settings</button>
+      </div>
+      <p class="small">A phone becomes your lantern: it aims by watching the four wards in the
+      corners of this screen. No camera image ever leaves the phone. No phone? Play with the mouse.</p>
     </section>
 
     <section id="screen-notice" class="screen card" role="dialog" aria-modal="true" aria-labelledby="notice-h" hidden>
@@ -36,7 +46,7 @@
       </ul>
       <div class="toggles">
         <label><input type="checkbox" id="notice-mute"> Mute all sound</label>
-        <label><input type="checkbox" id="notice-reduce"> Reduce effects (no grain, pulse or flicker)</label>
+        <label><input type="checkbox" id="notice-reduce"> Reduce effects (no grain, shake, pulse or flicker)</label>
       </div>
       <button id="btn-notice-ok" class="btn primary">I understand</button>
     </section>
@@ -50,18 +60,57 @@
       <button id="btn-mouse" class="btn ink">Play with mouse instead</button>
     </section>
 
+    <section id="screen-dawn" class="screen card" aria-labelledby="dawn-h" hidden>
+      <h2 id="dawn-h" class="dawn-h">Dawn</h2>
+      <p id="dawn-sub" class="small"></p>
+      <p id="dawn-omens" class="meta" aria-live="polite"></p>
+      <dl class="stats">
+        <dt>Night bonus</dt><dd id="dawn-bonus" class="num">0</dd>
+        <dt>Score</dt><dd id="dawn-score" class="num">0</dd>
+        <dt>Oil restored</dt><dd id="dawn-oil" class="num">+35%</dd>
+      </dl>
+      <h3 class="section-h">Take one charm into the next night</h3>
+      <div id="charm-list" class="charm-list" role="group" aria-label="Charms"></div>
+      <p id="dawn-owned" class="small"></p>
+    </section>
+
+    <section id="screen-workshop" class="screen card" aria-labelledby="ws-h" hidden>
+      <h2 id="ws-h">The workshop</h2>
+      <p class="small">Embers from every run buy lasting improvements to your lantern.</p>
+      <p class="meta">Embers: <span id="ws-embers" class="num">0</span></p>
+      <div id="upgrade-list" class="upgrade-list"></div>
+      <button id="btn-ws-back" class="btn primary">Back</button>
+    </section>
+
+    <section id="screen-journal" class="screen card journal" aria-labelledby="journal-h" hidden>
+      <h2 id="journal-h">Journal</h2>
+      <h3 class="section-h">The dead of this house</h3>
+      <div id="bestiary" class="bestiary"></div>
+      <h3 class="section-h">Omens <span id="omen-count" class="num"></span></h3>
+      <ul id="omen-list" class="omen-list"></ul>
+      <button id="btn-journal-back" class="btn primary">Back</button>
+    </section>
+
     <section id="screen-gameover" class="screen card" aria-labelledby="over-h" hidden>
       <h2 id="over-h" class="danger-plate">The lantern goes out</h2>
+      <p id="over-sub" class="small"></p>
       <dl class="stats">
-        <dt>Souls banished</dt><dd id="stat-souls" class="num">0</dd>
         <dt>Score</dt><dd id="stat-score" class="num">0</dd>
         <dt>Best</dt><dd id="stat-best" class="num">0</dd>
+        <dt>Nights survived</dt><dd id="stat-nights" class="num">0</dd>
+        <dt>Souls banished</dt><dd id="stat-souls" class="num">0</dd>
+        <dt>Longest chain</dt><dd id="stat-chain" class="num">0</dd>
+        <dt>Accuracy</dt><dd id="stat-acc" class="num">0%</dd>
         <dt>Time in the light</dt><dd id="stat-time" class="num">0 s</dd>
         <dt>Shots fired</dt><dd id="stat-shots" class="num">0</dd>
         <dt>Flames snuffed</dt><dd id="stat-snuffed" class="num">0</dd>
+        <dt>Embers earned</dt><dd id="stat-embers" class="num">0</dd>
       </dl>
-      <div class="stack">
+      <ul id="over-omens" class="omen-list compact"></ul>
+      <p id="over-goal" class="small"></p>
+      <div class="row">
         <button id="btn-again" class="btn primary">Light it again</button>
+        <button id="btn-over-workshop" class="btn">Workshop</button>
         <button id="btn-over-menu" class="btn">Menu</button>
       </div>
     </section>
@@ -84,15 +133,18 @@
     </section>
   </main>
 
-  <!-- HUD (play only): top-centre oil + souls, bottom-centre AIM LOST. Between the seals. -->
+  <!-- HUD (play only): top-centre oil, night, score, chain; bottom-centre AIM LOST. -->
   <div id="hud" class="hud" hidden>
     <div id="hud-top" class="hud-top">
       <span class="hud-label" id="oil-label">Oil</span>
       <div id="oil-bar" class="oil-bar" role="meter" aria-labelledby="oil-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
         <div id="oil-fill" class="oil-fill"></div>
       </div>
-      <span class="souls" role="status" aria-live="polite">Souls banished: <span id="souls" class="num">0</span></span>
+      <span id="hud-night" class="hud-night" role="status" aria-live="polite">Night 1 · 0/4</span>
+      <span class="hud-score">Score <span id="hud-score" class="num">0</span></span>
+      <span id="hud-chain" class="hud-chain num" aria-live="polite"></span>
     </div>
+    <div id="hint" class="hint" role="status" aria-live="polite" hidden></div>
     <div id="aim-lost" class="aim-lost danger-plate" role="alert" hidden>AIM LOST</div>
   </div>
 
@@ -103,9 +155,20 @@
     <button id="btn-menu" class="chip" aria-expanded="false" aria-controls="ledger">Menu (Esc)</button>
   </nav>
 
-  <!-- Ledger menu: slides down from the top edge inside the centre column. -->
+  <!-- Ledger menu (settings): slides down from the top edge inside the centre column. -->
   <aside id="ledger" class="ledger" aria-label="Ledger menu" hidden>
     <h2>The ledger</h2>
+    <label class="ledger-row">Difficulty
+      <select id="difficulty" aria-describedby="diff-help">
+        <option value="easy">Easy</option>
+        <option value="normal">Normal</option>
+        <option value="hard">Nightmare</option>
+      </select>
+    </label>
+    <p id="diff-help" class="small">Applies from the next run.</p>
+    <label class="ledger-row">Volume
+      <input type="range" id="volume" min="0" max="100" value="80">
+    </label>
     <label class="ledger-row">Seal brightness
       <input type="range" id="seal-brightness" min="15" max="100" value="100" aria-describedby="seal-help">
     </label>
@@ -117,6 +180,7 @@
       <button id="btn-ledger-zero" class="btn">Zero aim</button>
       <button id="btn-ledger-calibrate" class="btn">Calibrate</button>
       <button id="btn-ledger-title" class="btn">Back to title</button>
+      <button id="btn-reset" class="btn ink">Reset progress…</button>
       <button id="btn-ledger-close" class="btn primary">Close</button>
     </div>
   </aside>

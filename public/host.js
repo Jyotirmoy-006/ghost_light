@@ -16,6 +16,26 @@ import { createOil, stepOil, beamScale, isLow, addOil } from '../shared/oil.js';
 import { AimInterp } from '../shared/aim-interp.js';
 import { FlashLimiter } from '../shared/flash-limit.js';
 import { SoulRenderer } from './souls-render.js';
+import { loadTextures } from './room.js';
+import { Hints } from './hints.js';
+import { OIL_DEFAULTS } from '../shared/oil.js';
+import { GameRun, DAWN_OIL, WICK_OIL } from '../shared/run.js';
+import { CHARMS } from '../shared/charms.js';
+import { DIFFICULTIES } from '../shared/difficulty.js';
+import { mulberry32, dailySeed, utcDateKey } from '../shared/rng.js';
+import { QualityGovernor } from '../shared/quality.js';
+import {
+  loadSave, storeSave, defaultSave, recordRun, buyUpgrade, upgradeCost, nextGoal, newOmens, grantOmens, markHint,
+  UPGRADES, UPGRADE_IDS, OMENS, OMEN_IDS, SOUL_KINDS,
+} from '../shared/progress.js';
+
+// Original lore for the Journal (R91).
+const LORE = {
+  wisp: ['Wisp', "What is left of a child's laugh. It cannot bear to be seen, and darts from the light."],
+  shade: ['Shade', 'A grown sorrow, heavy as wet wool. It stares into the lantern because it remembers faces. Two strikes.'],
+  lurker: ['Lurker', 'It learned that light means harm. It will not move while you watch it; in the dark it comes for the flame.'],
+  widow: ['The Widow', 'She still waits at the window for a carriage that never came, and calls the small ones to her. Every fourth night.'],
+};
 
 // Dictionary: default chosen by the synthetic comparison; ?dict=ARUCO overrides (configurable).
 const DICTIONARY = (() => {
@@ -65,6 +85,21 @@ let sealsDrawn = false;
 let oil = createOil(1);
 let game = { souls: 0, litSeconds: 0, shots: 0, snuffed: 0 };
 let blockActive = false;
+
+// ---- Step 5: run, progression, feel, quality ----
+let save = loadSave(localStorage);
+let run = null;                 // GameRun while a run is live
+let oilOpts = OIL_DEFAULTS;     // per-night (difficulty x workshop x charms)
+let beamMul = 1;
+let pendingDawn = 0;            // time at which the cleared night turns to Dawn
+let hitStopUntil = 0;
+let shakeAmp = 0;
+let firstLit = false;
+let runOmens = [], runOmenEmbers = 0;   // omens unlocked during this run (shown at game over)
+const governor = new QualityGovernor();
+const persist = () => storeSave(localStorage, save);
+const hints = new Hints($('hint'), { seen: (id) => !!save.hints[id], mark: (id) => { save = markHint(save, id); persist(); } });
+const inputMode = () => (vis.paired ? 'phone' : 'mouse');
 
 let roomCode = null;
 let transport = null;
@@ -246,14 +281,33 @@ function processShot(shot, source) {
   if (source === 'mouse') { aim = mouseAim; lost = !aim; }
   else aim = (shot.x >= 0 && Number.isFinite(shot.x)) ? { x: shot.x, y: shot.y } : null;
 
-  if (screen === 'play' && !menuOpen) {
+  if (screen === 'play' && !menuOpen && run && run.phase === 'night') {
     game.shots++;
+    const now = performance.now();
     const r = lantern.shoot(aim);
-    if (r.type !== 'miss') souls.onEvent(r, aim);
-    if (r.type === 'banish') {
-      game.souls++;
-      oil = addOil(oil, r.oil);                     // a banished soul feeds the flame
-      if (glints.allow(performance.now())) glintUntil = performance.now() + 140;
+    if (r.type === 'miss') {
+      const m = run.miss();
+      if (m.broken && aim) souls.popText(aim.x, aim.y, 'chain lost', 'lost');
+      else if (m.mercy && aim) souls.popText(aim.x, aim.y, 'mercy', 'lost');
+    } else {
+      const st = run.strike(r);
+      souls.onEvent(r, aim);
+      audio.chime(st.mult);
+      if (st.mult >= 2) { hints.offer('chain', inputMode()); bumpChain(); }
+      if (r.type === 'banish') {
+        game.souls++;
+        oil = addOil(oil, r.oil);                     // a banished soul feeds the flame
+        if (glints.allow(now)) glintUntil = now + 140;
+        souls.popText(r.soul.x, r.soul.y - r.soul.r * 1.2, st.mult > 1 ? `+${st.points}  x${st.mult}` : `+${st.points}`, r.soul.type === 'widow' ? 'big' : 'score');
+        hitStopUntil = now + 50;
+        shake(r.soul.type === 'widow' ? 10 : 5);
+        hints.done('strike');
+        hints.offer('shutter', inputMode(), 7000);
+        if (run.nightComplete() && !pendingDawn) pendingDawn = now + 1100; // let the spiral finish
+      } else {
+        shake(2.5);
+        if (r.soul.type === 'widow') audio.wail();
+      }
       updateHudText();
     }
     const hit = r.type !== 'miss';
@@ -290,6 +344,10 @@ function exportTrial() {
 // ---------------------------------------------------------------- screens + flow
 function setScreen(name) {
   screen = name;
+  if (name === 'title') renderTitleMeta();
+  else if (name === 'workshop') renderWorkshop();
+  else if (name === 'journal') renderJournal();
+  if (name !== 'play') hints.clear();
   showScreen(name);
   if (name === 'calibrate') { prevMode = 'trial'; mode = 'trial'; }
   else if (mode !== 'zero') mode = 'lantern';
@@ -312,32 +370,193 @@ function throughNotice(next) {
 function goPlay() {
   $('pair-h').textContent = 'Bind your lantern';
   $('pair-h').classList.remove('bound');
+  if (!run) { startGame(false); return; }            // e.g. paired from the title: start a run
   setScreen('play');
+  hints.offer('find', inputMode(), 6000);
 }
 
-function startGame() {
+// A new run (R84). daily: Tonight's Haunting, seeded by the UTC date (R92).
+function startGame(daily = false) {
+  const seed = daily ? dailySeed(utcDateKey()) : (Math.random() * 4294967296) >>> 0;
+  run = new GameRun({ difficulty: save.settings.difficulty, rng: mulberry32(seed), workshop: save.workshop, daily });
+  lantern.field.rng = mulberry32((seed ^ 0x9e3779b9) >>> 0); // souls on their own stream: same night for everyone
   oil = createOil(1);
   game = { souls: 0, litSeconds: 0, shots: 0, snuffed: 0 };
   lantern.reset(aspect);
   for (const p of souls.parts) p.live = false;
-  updateHudText();
+  pendingDawn = 0; firstLit = false; runOmens = []; runOmenEmbers = 0;
+  hints.clear();
+  beginNight();
   if (vis.paired) goPlay(); else setScreen('pairing');
 }
 
+// Apply the run's modifiers for the coming night and empty the room.
+function beginNight() {
+  const m = run.mods();
+  oilOpts = { ...OIL_DEFAULTS, drainPerSec: OIL_DEFAULTS.drainPerSec * m.drain, refillPerSec: OIL_DEFAULTS.refillPerSec * m.refill };
+  beamMul = m.beam;
+  lantern.field.startNight(run.plan, {
+    size: m.size, speed: m.speed, flee: m.flee, snuff: m.snuff, banishOil: m.banishOil,
+    spawnGap: m.spawnGap, lurkerSpeed: m.lurkerSpeed, shadeHp: m.shadeHp, widowHp: m.widowHp,
+  });
+  audio.bell();
+  toast(run.plan.widow ? `Night ${run.night}. The Widow walks tonight.` : `Night ${run.night}`);
+  updateHudText();
+}
+
+function enterDawn() {
+  pendingDawn = 0;
+  const rep = run.clearNight(oil.level);
+  oil = addOil(oil, DAWN_OIL);
+  audio.dawn();
+  hints.clear();
+  // omens earned so far are granted at once (they also count in the final summary)
+  const ids = newOmens(save, run.summary());
+  if (ids.length) { runOmenEmbers += grantOmens(save, ids); runOmens.push(...ids); persist(); audio.omen(); }
+  // shown inside the Dawn card (a toast would cover its heading)
+  $('dawn-omens').textContent = ids.map((id) => `Omen: ${OMENS[id].name} (+${OMENS[id].reward} embers)`).join('  ·  ');
+  $('dawn-h').textContent = `Dawn. Night ${rep.night} survived`;
+  $('dawn-sub').textContent = rep.perfect ? 'Not one strike wasted.' : run.plan.widow ? 'The Widow is at rest, for now.' : 'The dead withdraw until dusk.';
+  $('dawn-bonus').textContent = `+${rep.bonus}`;
+  $('dawn-score').textContent = String(run.score);
+  $('dawn-oil').textContent = `+${Math.round(DAWN_OIL * 100)}%  (now ${Math.round(oil.level * 100)}%)`;
+  const list = $('charm-list');
+  list.replaceChildren(...rep.offers.map((id) => {
+    const b = document.createElement('button');
+    b.className = 'charm'; b.dataset.charm = id;
+    const n = document.createElement('span'); n.className = 'charm-name'; n.textContent = CHARMS[id].name;
+    const t = document.createElement('span'); t.className = 'charm-text'; t.textContent = CHARMS[id].text;
+    b.append(n, t);
+    b.onclick = () => chooseCharm(id);
+    return b;
+  }));
+  if (!rep.offers.length) {
+    const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = 'Into the night';
+    b.onclick = () => chooseCharm(null); list.append(b);
+  }
+  $('dawn-owned').textContent = run.charms.length ? `Carried: ${run.charms.map((c) => CHARMS[c].name).join(', ')}` : '';
+  setScreen('dawn');
+}
+
+function chooseCharm(id) {
+  if (!run || run.phase !== 'dawn') return;
+  run.chooseCharm(id);
+  beginNight();
+  setScreen('play');
+}
+
 function gameOver() {
-  const f = lantern.field;
-  const score = f.score;
-  let best = 0;
-  try { best = Number(localStorage.getItem('ghostlight-best')) || 0; } catch {}
-  const isBest = score > best;
-  if (isBest) { best = score; try { localStorage.setItem('ghostlight-best', String(best)); } catch {} }
-  $('stat-souls').textContent = `${game.souls}  (${f.counts.wisp} wisp · ${f.counts.shade} shade · ${f.counts.lurker} lurker)`;
-  $('stat-score').textContent = String(score);
-  $('stat-best').textContent = isBest && score > 0 ? `${best} — a new best` : String(best);
+  const summary = run ? run.end() : null;
+  if (!summary) { setScreen('gameover'); return; }
+  const res = recordRun(save, summary, Date.now(), utcDateKey());
+  save = res.save; persist();
+  const c = summary.counts;
+  const best = summary.daily ? save.daily.best : save.best[summary.difficulty];
+  const isBest = summary.daily ? res.dailyBest : res.newBest;
+  $('over-sub').textContent = `${summary.daily ? "Tonight's Haunting" : DIFFICULTIES[summary.difficulty].label}. ` +
+    (summary.nightsCleared ? `You saw ${summary.nightsCleared} dawn${summary.nightsCleared === 1 ? '' : 's'}.` : 'The first night took you.');
+  $('stat-score').textContent = String(summary.score);
+  $('stat-best').textContent = isBest && summary.score > 0 ? `${best} (a new best)` : String(best);
+  $('stat-nights').textContent = String(summary.nightsCleared);
+  $('stat-souls').textContent = `${summary.banished}  (${c.wisp} wisp · ${c.shade} shade · ${c.lurker} lurker${c.widow ? ` · ${c.widow} widow` : ''})`;
+  $('stat-chain').textContent = String(summary.bestChain);
+  $('stat-acc').textContent = `${Math.round(summary.accuracy * 100)}%`;
   $('stat-time').textContent = `${Math.round(game.litSeconds)} s`;
-  $('stat-shots').textContent = String(game.shots);
-  $('stat-snuffed').textContent = String(game.snuffed);
+  $('stat-shots').textContent = String(summary.shots);
+  $('stat-snuffed').textContent = String(summary.snuffed);
+  const allOmens = [...runOmens, ...res.omens], omenEmbers = runOmenEmbers + res.omenEmbers;
+  $('stat-embers').textContent = `+${res.embers + omenEmbers}  (${res.embers} from the run, ${omenEmbers} from omens; total ${save.embers})`;
+  $('over-omens').replaceChildren(...allOmens.map((id) => {
+    const li = document.createElement('li'); li.className = 'got';
+    li.innerHTML = '<span class="o-name"></span> <span class="o-text"></span>';
+    li.querySelector('.o-name').textContent = `New omen: ${OMENS[id].name}`;
+    li.querySelector('.o-text').textContent = `+${OMENS[id].reward} embers`;
+    return li;
+  }));
+  if (res.omens.length) audio.omen();
+  runOmens = []; runOmenEmbers = 0;
+  const g = nextGoal(save);
+  $('over-goal').textContent = !g ? 'Every upgrade is yours.' : g.need === 0
+    ? `You can afford ${g.name} (${g.cost} embers) in the Workshop.`
+    : `${g.need} more embers for ${g.name}.`;
   setScreen('gameover');
+}
+
+function announceOmens(ids) {
+  audio.omen();
+  toast(ids.map((id) => `Omen: ${OMENS[id].name} (+${OMENS[id].reward} embers)`).join(' · '), 3200);
+}
+
+// ---------------------------------------------------------------- title, workshop, journal
+function renderTitleMeta() {
+  const d = save.settings.difficulty;
+  const parts = [`Embers ${save.embers}`, `Best ${save.best[d]} (${DIFFICULTIES[d].label})`];
+  if (save.bestNight) parts.push(`Deepest dawn ${save.bestNight}`);
+  $('title-meta').textContent = parts.join('  ·  ');
+  const today = utcDateKey();
+  $('btn-daily').textContent = save.daily.date === today && save.daily.best > 0
+    ? `Tonight's Haunting (best ${save.daily.best})` : "Tonight's Haunting";
+}
+
+function renderWorkshop() {
+  $('ws-embers').textContent = String(save.embers);
+  $('upgrade-list').replaceChildren(...UPGRADE_IDS.map((id) => {
+    const u = UPGRADES[id], lvl = save.workshop[id], cost = upgradeCost(id, lvl);
+    const row = document.createElement('div'); row.className = 'upgrade';
+    const n = document.createElement('span'); n.className = 'u-name'; n.textContent = u.name;
+    const t = document.createElement('span'); t.className = 'u-text'; t.textContent = u.text;
+    const l = document.createElement('span'); l.className = 'u-level'; l.textContent = `Level ${lvl} / ${u.costs.length}`;
+    const b = document.createElement('button'); b.className = 'btn'; b.dataset.upgrade = id;
+    if (cost == null) { b.textContent = 'Owned'; b.disabled = true; }
+    else { b.textContent = `${cost} embers`; b.disabled = save.embers < cost; }
+    b.onclick = () => {
+      const r = buyUpgrade(save, id);
+      if (!r.ok) return;
+      save = r.save; persist();
+      toast(`${u.name} improved`);
+      if (r.omens.length) announceOmens(r.omens);
+      renderWorkshop();
+      const next = document.querySelector(`[data-upgrade="${id}"]`);
+      if (next) next.focus();
+    };
+    row.append(n, b, t, l);
+    return row;
+  }));
+}
+
+function renderJournal() {
+  $('bestiary').replaceChildren(...SOUL_KINDS.map((k) => {
+    const met = save.bestiary[k] > 0;
+    const d = document.createElement('div'); d.className = met ? 'beast' : 'beast locked';
+    const h = document.createElement('h4'); h.textContent = met ? `${LORE[k][0]} (${save.bestiary[k]} banished)` : 'Not yet met';
+    const p = document.createElement('p'); p.textContent = met ? LORE[k][1] : 'Survive longer to meet what walks here.';
+    d.append(h, p);
+    return d;
+  }));
+  const got = OMEN_IDS.filter((id) => save.omens[id]).length;
+  $('omen-count').textContent = `${got} / ${OMEN_IDS.length}`;
+  $('omen-list').replaceChildren(...OMEN_IDS.map((id) => {
+    const li = document.createElement('li'); li.className = save.omens[id] ? 'got' : 'locked';
+    const n = document.createElement('span'); n.className = 'o-name'; n.textContent = OMENS[id].name;
+    li.append(n, document.createTextNode(` · ${OMENS[id].text} (${OMENS[id].reward} embers)`));
+    return li;
+  }));
+}
+
+// ---------------------------------------------------------------- feel
+function shake(px) { if (!reduceEffects) shakeAmp = Math.max(shakeAmp, px); }
+function applyShake(dt) {
+  if (shakeAmp < 0.3) { if (sceneCanvas.style.transform) sceneCanvas.style.transform = ''; shakeAmp = 0; return; }
+  const a = shakeAmp;
+  sceneCanvas.style.transform = `translate(${((Math.random() - 0.5) * 2 * a).toFixed(1)}px, ${((Math.random() - 0.5) * 2 * a).toFixed(1)}px)`;
+  shakeAmp *= Math.exp(-dt * 18);
+}
+let chainBumpT = null;
+function bumpChain() {
+  const el = $('hud-chain');
+  el.classList.add('bump');
+  clearTimeout(chainBumpT);
+  chainBumpT = setTimeout(() => el.classList.remove('bump'), 130);
 }
 
 function setBlockActive(v) {
@@ -371,15 +590,38 @@ function setReduce(v) {
 }
 
 let toastTimer = null;
-function toast(text) {
+function toast(text, ms = 1800) {
   const t = $('toast');
   t.textContent = text; t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 1800);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
 function bindControls() {
-  $('btn-light').onclick = () => { ensureAudio(); throughNotice(startGame); };
+  $('btn-light').onclick = () => { ensureAudio(); throughNotice(() => startGame(false)); };
+  $('btn-daily').onclick = () => { ensureAudio(); throughNotice(() => startGame(true)); };
+  $('btn-workshop').onclick = () => setScreen('workshop');
+  $('btn-journal').onclick = () => setScreen('journal');
+  $('btn-ws-back').onclick = () => setScreen('title');
+  $('btn-journal-back').onclick = () => setScreen('title');
+  $('btn-over-workshop').onclick = () => setScreen('workshop');
+  $('difficulty').value = save.settings.difficulty;
+  $('difficulty').onchange = (e) => {
+    if (!DIFFICULTIES[e.target.value]) return;
+    save.settings.difficulty = e.target.value; persist();
+    toast(`${DIFFICULTIES[e.target.value].label} from the next run`);
+    if (screen === 'title') renderTitleMeta();
+  };
+  $('volume').value = String(Math.round(save.settings.volume * 100));
+  $('volume').oninput = (e) => { save.settings.volume = Number(e.target.value) / 100; audio.setVolume(save.settings.volume); };
+  $('volume').onchange = () => persist();
+  $('btn-reset').onclick = () => {
+    if (!confirm('Erase all embers, upgrades, omens, the Journal and best scores? Settings are kept.')) return;
+    const settings = save.settings;
+    save = defaultSave(); save.settings = settings; persist();
+    toast('Progress erased');
+    if (screen === 'title') renderTitleMeta();
+  };
   $('btn-calibrate').onclick = () => { ensureAudio(); throughNotice(() => setScreen('calibrate')); };
   $('btn-settings').onclick = () => openMenu(true);
   $('btn-notice-ok').onclick = () => {
@@ -388,7 +630,7 @@ function bindControls() {
     (next || (() => setScreen('title')))();
   };
   $('btn-mouse').onclick = () => goPlay();
-  $('btn-again').onclick = () => startGame();
+  $('btn-again').onclick = () => startGame(!!(run && run.daily));
   $('btn-over-menu').onclick = () => setScreen('title');
   $('btn-calib-back').onclick = () => { setBlockActive(false); setScreen('title'); };
   $('btn-zero').onclick = () => { prevMode = mode === 'zero' ? prevMode : mode; mode = 'zero'; sendMode(); };
@@ -410,7 +652,7 @@ function bindControls() {
   $('btn-ledger-calibrate').onclick = () => { openMenu(false); ensureAudio(); throughNotice(() => setScreen('calibrate')); };
   $('btn-ledger-zero').onclick = () => {
     openMenu(false);
-    if (screen !== 'play' && screen !== 'calibrate') { ensureAudio(); throughNotice(startGame); }
+    if (screen !== 'play' && screen !== 'calibrate') { ensureAudio(); throughNotice(() => startGame(false)); }
     prevMode = mode === 'zero' ? prevMode : mode; mode = 'zero'; sendMode();
   };
   $('seal-brightness').oninput = (e) => { sealBrightness = Number(e.target.value) / 100; sealsDrawn = false; };
@@ -438,7 +680,14 @@ function bindControls() {
 }
 
 // ---------------------------------------------------------------- HUD
-function updateHudText() { $('souls').textContent = String(game.souls); }
+function updateHudText() {
+  if (!run) return;
+  const p = run.plan;
+  $('hud-night').textContent = p.widow ? `Night ${run.night} · The Widow` : `Night ${run.night} · ${Math.min(run.nightBanished, p.quota)}/${p.quota}`;
+  $('hud-score').textContent = String(run.score);
+  const m = run.multiplier();
+  $('hud-chain').textContent = run.chain > 0 ? `Chain ${run.chain}${m > 1 ? `  x${m}` : ''}` : '';
+}
 
 function updateHud(now) {
   const pct = Math.round(oil.level * 100);
@@ -458,6 +707,8 @@ function updateDebug() {
     `screen ${screen}${menuOpen ? ' + menu' : ''}  paired ${vis.paired}  seals opacity ${sealCanvas.style.opacity || 0}`,
     `ambient luminance ${room.ambientLuminance != null ? room.ambientLuminance.toFixed(3) : '?'}`,
     `oil ${(oil.level * 100).toFixed(1)}%  souls ${game.souls}`,
+    `quality ${governor.settings.label} (auto)  textures ${room.textures ? 'CC0 photo' : 'code-drawn'}`,
+    run ? `run ${run.diff.label}${run.daily ? ' daily' : ''}  night ${run.night} ${run.phase}  chain ${run.chain} x${run.multiplier()}  charms ${run.charms.length}` : 'no run',
     vis.paired ? `phone ${phoneStats.transport} ${phoneStats.fps}fps markers ${phoneStats.markers} lost ${phoneStats.lost} rtt ${phoneStats.rtt != null ? phoneStats.rtt | 0 : '?'}ms` : 'mouse mode (no gun paired)',
     `dictionary ${DICTIONARY}`,
   ].join('\n');
@@ -476,18 +727,38 @@ function frame(t) {
     renderTrial(activeAim(t0));
   } else if (screen === 'play') {
     const aim = activeAim(t0);
-    const beamRh = BEAM_RADIUS_H * lantern.flicker * beamScale(oil.level);
-    if (!paused) {
+    const beamRh = BEAM_RADIUS_H * lantern.flicker * beamScale(oil.level) * beamMul;
+    if (!paused && run && run.phase === 'night') {
       const beamOn = !!aim;
-      oil = stepOil(oil, dt * (beamOn ? OIL_RATE : 1), beamOn);
+      oil = stepOil(oil, dt * (beamOn ? OIL_RATE : 1), beamOn, oilOpts);
       if (beamOn) game.litSeconds += dt;
-      for (const e of lantern.update(dt, aim, aspect, beamRh)) {
+      const simDt = t0 < hitStopUntil ? 0 : dt;        // 50 ms hit-stop on a banish (souls only)
+      if (run.tick(dt).lapsed) updateHudText();
+      for (const e of lantern.update(simDt, aim, aspect, beamRh)) {
         souls.onEvent(e, aim);
-        if (e.type === 'snuff') { oil = addOil(oil, -e.amount); game.snuffed++; toast('A Lurker snuffed your flame'); }
+        if (e.type === 'snuff') {
+          oil = addOil(oil, -e.amount); game.snuffed++; run.snuff();
+          toast(`A Lurker stole ${Math.round(e.amount * 100)}% of your oil`);
+          shake(6);
+        } else if (e.type === 'spawn') {
+          const k = e.soul.type;
+          if (k === 'shade' || k === 'lurker' || k === 'widow') hints.offer(k, inputMode(), 6000);
+          if (k === 'widow') audio.wail();
+        } else if (e.type === 'summon') {
+          audio.whisper(Math.max(-1, Math.min(1, (e.soul.x - 0.5) * 2.5)));
+        }
       }
-      souls.update(dt, lantern.field);
-      if (oil.gameOver) gameOver();
+      if (!firstLit && lantern.field.souls.some((s) => s.lit && s.alpha > 0.5)) {
+        firstLit = true; hints.done('find'); hints.offer('strike', inputMode(), 6000);
+      }
+      souls.update(simDt, lantern.field);
+      if (oil.gameOver) {
+        if (run.useSecondWick()) { oil = createOil(WICK_OIL); toast('The second wick catches'); audio.bell(); }
+        else gameOver();
+      }
+      if (pendingDawn && t0 >= pendingDawn && screen === 'play') enterDawn();
     }
+    hints.tick(t0);
     const beamR = beamRh * H;
     const shown = mode === 'zero' ? null : aim;
     lastShown = shown;
@@ -506,7 +777,7 @@ function frame(t) {
       sctx.globalCompositeOperation = 'source-over';
     }
     if (mode === 'zero') renderZero();
-    effects.draw(sctx, paused ? 0 : dt, { reduce: reduceEffects, proximity: lantern.proximity });
+    effects.draw(sctx, paused ? 0 : dt, { reduce: reduceEffects, proximity: lantern.proximity, grain: governor.settings.grain });
     updateHud(t0);
   } else {
     // title / notice / pairing / game over: the dim room, a candle on the title card
@@ -518,11 +789,14 @@ function frame(t) {
       drawCandle($('candle'), t / 1000, flicker);
     }
     room.renderCandleLit(sctx, cx, cy, flicker);
-    effects.draw(sctx, dt, { reduce: reduceEffects, proximity: 0, pulse: false });
+    effects.draw(sctx, dt, { reduce: reduceEffects, proximity: 0, pulse: false, grain: governor.settings.grain });
   }
+  applyShake(dt);
 
   // measured performance (reported in the debug overlay; never assumed)
-  perf.workMs = perf.workMs * 0.95 + (performance.now() - t0) * 0.05;
+  const work = performance.now() - t0;
+  perf.workMs = perf.workMs * 0.95 + work * 0.05;
+  if (governor.sample(dt * 1000, work)) souls.setQuality(governor.settings);   // R96
   perf.frames++;
   if (t - perf.t >= 1000) { perf.fps = perf.frames * 1000 / (t - perf.t); perf.frames = 0; perf.t = t; updateDebug(); }
   requestAnimationFrame(frame);
@@ -602,7 +876,11 @@ if (new URLSearchParams(location.search).has('e2e')) {
   window.__gl = {
     shown: () => lastShown, raw: () => lastPhoneAim, transport: () => transport && transport.mode,
     souls: () => lantern.field.souls.map((s) => ({ id: s.id, type: s.type, x: s.x, y: s.y, state: s.state, alpha: s.alpha, lit: s.lit })),
-    score: () => lantern.field.score, oil: () => oil.level, setOil: (v) => { oil = createOil(v); },
+    score: () => (run ? run.score : 0), oil: () => oil.level, setOil: (v) => { oil = createOil(v); },
+    run: () => run && { night: run.night, phase: run.phase, chain: run.chain, mult: run.multiplier(), quota: run.plan.quota, banished: run.nightBanished, difficulty: run.diff.id, charms: run.charms.slice() },
+    clearNight: () => { if (run && run.phase === 'night') { run.nightBanished = run.plan.quota; run.widowDown = true; pendingDawn = performance.now(); } return true; },
+    save: () => JSON.parse(JSON.stringify(save)),
+    textures: () => !!room.textures, quality: () => governor.settings.label,
     spawn: (type) => { const s = lantern.field.spawn(type); return s && { x: s.x, y: s.y }; },
   };
 }
@@ -610,10 +888,18 @@ if (new URLSearchParams(location.search).has('e2e')) {
 async function boot() {
   setReduce(reduceEffects);
   setMuted(false);
+  audio.setVolume(save.settings.volume);
   bindControls();
   bindInput();
   resize();
   setScreen('title');
+  persist();                                  // writes the migrated / repaired save once
+  // CC0 photo textures (R95): the code-drawn room shows until they arrive; failure is harmless
+  loadTextures().then((t) => { room.setTextures(t); resize(); }).catch((e) => console.info('[room] textures unavailable, code-drawn room kept:', e && e.message));
+  // installable + offline in mouse mode (R97); never in the e2e run (keeps it hermetic)
+  if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('e2e')) {
+    navigator.serviceWorker.register('/sw.js').catch((e) => console.info('[sw] not registered:', e && e.message));
+  }
   const params = new URLSearchParams([['dict', DICTIONARY], ...SEAL_IDS.map((id) => ['id', id])]);
   const mod = await import(`/api/marker-codes.js?${params}`);
   markerCodes = mod.default;

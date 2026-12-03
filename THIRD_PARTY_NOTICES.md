@@ -30,6 +30,16 @@ Ghost Light is MIT-licensed. It depends on the following MIT-licensed packages.
   Google Fonts original to woff2. Served from this origin; no CDN.
 - Use: headings and body text on both pages. Fallback: Georgia, 'Palatino Linotype', serif.
 
+## Poly Haven textures (CC0 1.0) — bundled files, not an npm dependency
+- Source: https://polyhaven.com (licence: https://polyhaven.com/license — CC0, public-domain
+  dedication; no attribution required, credited here as thanks).
+- `public/textures/wallpaper.jpg`: "Decrepit Wallpaper" by Rob Tuytel (polyhaven.com/a/decrepit_wallpaper).
+- `public/textures/panel.jpg`: "Dark Paneled Wood" by Dimitrios Savva (polyhaven.com/a/dark_paneled_wood).
+- `public/textures/floor.jpg`: "Dark Wooden Planks" by Amal Kumar (polyhaven.com/a/dark_wooden_planks).
+- Processing: the 1k diffuse JPEGs were downloaded once and resized to 512x512 JPEG
+  (quality 82); no other change. Served from this origin; never fetched at runtime from
+  Poly Haven.
+
 ## fast-check (4.11.0) — dev dependency
 - Author: Nicolas Dubien and contributors
 - Licence: MIT — https://npmjs.com/package/fast-check

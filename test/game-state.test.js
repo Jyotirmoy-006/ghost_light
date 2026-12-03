@@ -67,6 +67,9 @@ test('layout: no HUD, menu or screen card intersects a seal quiet zone (or plaqu
     // HUD rows that are shown together must not overlap each other
     assert.equal(rectsIntersect(rects.topBar, rects.aimLost), false);
     assert.equal(rectsIntersect(rects.aimLost, rects.a11yBar), false);
+    // Step 5: the hint plate is shown with the HUD and AIM LOST
+    assert.equal(rectsIntersect(rects.hint, rects.topBar), false);
+    assert.equal(rectsIntersect(rects.hint, rects.aimLost), false);
   }
 });
 

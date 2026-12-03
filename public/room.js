@@ -1,4 +1,6 @@
-// Ghost Light — the dead house's parlour, drawn in code (original art, no assets).
+// Ghost Light — the dead house's parlour. Layout, furniture, lighting and every detail are
+// drawn in code; since Step 5 the wall, panelling and floor surfaces use three bundled CC0
+// photo textures (Poly Haven) when they load, with the code-drawn surfaces as fallback.
 // Two cached layers are built per resize:
 //   lit     — the room as the lantern shows it (warm, detailed);
 //   ambient — the same room, darkened and cooled so its mean CIE relative luminance is
@@ -18,9 +20,63 @@ export const AMBIENT_TARGET = (() => {
 
 function rng(seed) { let a = seed >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
 
+// ----------------------------------------------------------------- textures (Step 5, R95)
+// CC0 photo textures from Poly Haven (credits in THIRD_PARTY_NOTICES.md), resized to 512 px
+// and served from this origin. If any fails to load, the code-drawn surfaces are used.
+export const TEXTURES = Object.freeze({ wallpaper: '/textures/wallpaper.jpg', panel: '/textures/panel.jpg', floor: '/textures/floor.jpg' });
+
+export async function loadTextures() {
+  const out = {};
+  await Promise.all(Object.entries(TEXTURES).map(async ([k, url]) => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    out[k] = img;
+  }));
+  return out;
+}
+
+// Fill a rect with a texture tiled at `tile` px, multiplied by a tint (rgb string).
+function texFill(c, img, x, y, w, h, tile, tint, ox = 0, oy = 0) {
+  const p = c.createPattern(img, 'repeat');
+  const k = tile / img.width;
+  p.setTransform(new DOMMatrix().translateSelf(ox, oy).scaleSelf(k, k));
+  c.fillStyle = p; c.fillRect(x, y, w, h);
+  if (tint) {
+    c.globalCompositeOperation = 'multiply';
+    c.fillStyle = tint; c.fillRect(x, y, w, h);
+    c.globalCompositeOperation = 'source-over';
+  }
+}
+
+// Floorboards in perspective: one horizontal strip per 2 px row, scaled by depth (built
+// once per resize, never per frame).
+function perspectiveFloor(c, img, W, H, y0) {
+  const hy = H * 0.5;                       // horizon (eye height)
+  const p = c.createPattern(img, 'repeat');
+  for (let y = y0; y < H; y += 2) {
+    const s = (y + 1 - hy) / (H - hy);      // 1 at the bottom edge, smaller toward the wall
+    const k = (H * 0.5 * s) / img.width;    // one tile = half the screen height at the front
+    const depth = (H * 0.5) / s;            // distance along the floor, in tile pixels
+    p.setTransform(new DOMMatrix().translateSelf(W / 2, y - (depth % (H * 0.5)) * s).scaleSelf(k, k));
+    c.fillStyle = p; c.fillRect(0, y, W, 2);
+  }
+}
+
+// Soft dark band (ambient occlusion) along an edge: from (x0,y0) to (x1,y1), alpha a.
+function aoBand(c, x0, y0, x1, y1, a, rect) {
+  const g = c.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(rect[0], rect[1], rect[2], rect[3]);
+}
+
 // ----------------------------------------------------------------- room art (lit)
-function drawRoom(c, W, H) {
+function drawRoom(c, W, H, tex = null) {
   const r = rng(7);
+  if (tex) {
+    // wall: decrepit wallpaper, cooled toward a faded grey-green
+    texFill(c, tex.wallpaper, 0, 0, W, H * 0.62, H * 0.42, 'rgb(176,178,150)');
+  } else {
   // wall: faded wallpaper, warm grey-green
   const wall = c.createLinearGradient(0, 0, 0, H * 0.62);
   wall.addColorStop(0, '#5d5a48'); wall.addColorStop(1, '#4e4b3b');
@@ -35,6 +91,7 @@ function drawRoom(c, W, H) {
       c.quadraticCurveTo(x - s * 0.2, y, x, y - s * 0.32); c.stroke();
     }
   }
+  }
   // water stains and peeling paper
   for (let i = 0; i < 9; i++) {
     const x = r() * W, y = H * (0.18 + r() * 0.4), rad = H * (0.04 + r() * 0.1);
@@ -47,6 +104,16 @@ function drawRoom(c, W, H) {
   c.fillStyle = '#6b6350'; c.fillRect(0, H * 0.045, W, H * 0.006);
   c.fillStyle = '#433b2d'; c.fillRect(0, H * 0.16, W, H * 0.012);
   // wainscot
+  if (tex) {
+    // the photo panelling is very dark: lift it (screen) before the warm tint so its carving
+    // still reads in the dim ambient light
+    texFill(c, tex.panel, 0, H * 0.62, W, H * 0.26, H * 0.78, null, 0, H * 0.62);
+    c.globalCompositeOperation = 'screen';
+    c.fillStyle = 'rgb(58,44,32)'; c.fillRect(0, H * 0.62, W, H * 0.26);
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#5a4430'; c.fillRect(0, H * 0.62, W, H * 0.01);
+    c.fillStyle = 'rgba(255,220,170,0.10)'; c.fillRect(0, H * 0.62, W, H * 0.003); // rail highlight
+  } else {
   c.fillStyle = '#3e2d20'; c.fillRect(0, H * 0.62, W, H * 0.26);
   c.fillStyle = '#5a4430'; c.fillRect(0, H * 0.62, W, H * 0.01);
   const pw = H * 0.24;
@@ -56,14 +123,21 @@ function drawRoom(c, W, H) {
     c.strokeStyle = 'rgba(110,84,58,0.35)'; c.lineWidth = Math.max(1, H * 0.0015);
     c.strokeRect(x + H * 0.004, H * 0.664, pw - H * 0.058, H * 0.172);
   }
+  }
   // skirting + floorboards in perspective
   c.fillStyle = '#2c2018'; c.fillRect(0, H * 0.88, W, H * 0.015);
+  if (tex) {
+    perspectiveFloor(c, tex.floor, W, H, Math.floor(H * 0.895));
+    // the floor darkens toward the wall (distance + occlusion)
+    aoBand(c, 0, H * 0.895, 0, H * 0.96, 0.55, [0, H * 0.895, W, H * 0.105]);
+  } else {
   const floor = c.createLinearGradient(0, H * 0.895, 0, H);
   floor.addColorStop(0, '#3a2a1c'); floor.addColorStop(1, '#2a1e14');
   c.fillStyle = floor; c.fillRect(0, H * 0.895, W, H * 0.105);
   c.strokeStyle = 'rgba(15,10,6,0.55)'; c.lineWidth = Math.max(1, H * 0.002);
   for (let i = -12; i <= 12; i++) {
     c.beginPath(); c.moveTo(W / 2 + i * W * 0.035, H * 0.895); c.lineTo(W / 2 + i * W * 0.11, H); c.stroke();
+  }
   }
 
   // tall window (moonlight), left of centre
@@ -126,6 +200,79 @@ function drawRoom(c, W, H) {
     for (let k = 0; k < 7; k++) { x += (r() - 0.5) * H * 0.04; y += H * (0.01 + r() * 0.02); c.lineTo(x, y); }
     c.stroke();
   }
+  bakeLighting(c, W, H);
+  drawChandelier(c, W, H);
+}
+
+// Baked lighting (R95): contact shadows and occlusion where surfaces meet, so the room reads
+// as a space rather than a flat painting. Drawn once per resize.
+function bakeLighting(c, W, H) {
+  aoBand(c, 0, H * 0.051, 0, H * 0.14, 0.45, [0, H * 0.051, W, H * 0.09]);          // under the cornice
+  aoBand(c, 0, H * 0.63, 0, H * 0.67, 0.35, [0, H * 0.63, W, H * 0.04]);           // under the dado rail
+  aoBand(c, 0, H * 0.88, 0, H * 0.84, 0.4, [0, H * 0.84, W, H * 0.04]);            // above the skirting
+  aoBand(c, 0, 0, W * 0.12, 0, 0.55, [0, 0, W * 0.12, H]);                         // left corner
+  aoBand(c, W, 0, W * 0.88, 0, 0.55, [W * 0.88, 0, W * 0.12, H]);                  // right corner
+  // contact shadow under the side table and the door
+  const sh = (x, y, rx, ry, a) => {
+    c.save(); c.translate(x, y); c.scale(1, ry / rx);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, rx, 0, Math.PI * 2); c.fill(); c.restore();
+  };
+  sh(W * 0.5, H * 0.83, H * 0.17, H * 0.03, 0.55);
+  sh(W * 0.5, H * 0.62, H * 0.16, H * 0.05, 0.3);                                  // table top on the panelling
+  sh(W * 0.695, H * 0.9, W * 0.08, H * 0.02, 0.5);                                 // door sill
+  // the portrait casts a soft shadow down-right on the wallpaper
+  sh(W * 0.5 + H * 0.012, H * 0.35 + H * 0.014, H * 0.12, H * 0.14, 0.28);
+}
+
+// A dead chandelier hangs from the cornice between the top wards (centre column).
+function drawChandelier(c, W, H) {
+  const cx = W * 0.5, top = H * 0.045, y = H * 0.135, rw = H * 0.075;
+  c.strokeStyle = '#1e1710'; c.lineWidth = Math.max(1, H * 0.003);
+  c.beginPath(); c.moveTo(cx, top); c.lineTo(cx, y - H * 0.02); c.stroke();               // chain
+  for (let i = 0; i < 5; i++) {                                                            // links
+    c.beginPath(); c.ellipse(cx, top + H * 0.012 + i * H * 0.013, H * 0.003, H * 0.006, 0, 0, Math.PI * 2); c.stroke();
+  }
+  c.fillStyle = '#2a2016';
+  c.beginPath(); c.ellipse(cx, y, H * 0.02, H * 0.012, 0, 0, Math.PI * 2); c.fill();     // boss
+  c.lineWidth = Math.max(1, H * 0.004);
+  for (let i = 0; i < 6; i++) {                                                            // curled arms
+    const a = (i / 6) * Math.PI * 2 + 0.3, ex = cx + Math.cos(a) * rw, ey = y + Math.sin(a) * rw * 0.22;
+    c.beginPath(); c.moveTo(cx, y);
+    c.quadraticCurveTo(cx + Math.cos(a) * rw * 0.6, y + H * 0.03, ex, ey);
+    c.stroke();
+    c.fillStyle = '#2a2016'; c.fillRect(ex - H * 0.006, ey - H * 0.004, H * 0.012, H * 0.005); // drip cup
+    c.fillStyle = '#9a917a'; c.fillRect(ex - H * 0.003, ey - H * 0.018, H * 0.006, H * 0.014); // candle stub
+  }
+  // cobweb strands draped from the arms
+  c.strokeStyle = 'rgba(200,196,180,0.13)'; c.lineWidth = 1;
+  for (let i = 0; i < 5; i++) {
+    const a0 = (i / 6) * Math.PI * 2 + 0.3, a1 = ((i + 1) / 6) * Math.PI * 2 + 0.3;
+    c.beginPath();
+    c.moveTo(cx + Math.cos(a0) * rw, y + Math.sin(a0) * rw * 0.22);
+    c.quadraticCurveTo(cx + Math.cos((a0 + a1) / 2) * rw * 0.9, y + H * 0.05, cx + Math.cos(a1) * rw, y + Math.sin(a1) * rw * 0.22);
+    c.stroke();
+  }
+}
+
+// Moonlight through the window (R95): a cool, soft shaft added on top of the AMBIENT layer
+// (so it is seen in the dark). The ambient calibration includes it.
+function drawMoonShaft(c, W, H) {
+  const wx = W * 0.25, wy = H * 0.21, ww = W * 0.12, wh = H * 0.36;
+  c.save();
+  c.globalCompositeOperation = 'screen';
+  const g = c.createLinearGradient(wx, wy, wx + W * 0.2, H);
+  g.addColorStop(0, 'rgba(120,150,170,0.16)'); g.addColorStop(1, 'rgba(120,150,170,0)');
+  c.fillStyle = g;
+  c.beginPath();
+  c.moveTo(wx, wy); c.lineTo(wx + ww, wy);
+  c.lineTo(wx + ww + W * 0.2, H); c.lineTo(wx + W * 0.06, H);
+  c.closePath(); c.fill();
+  // the glass itself glows faintly
+  c.fillStyle = 'rgba(120,150,170,0.10)';
+  c.fillRect(wx, wy, ww, wh);
+  c.restore();
 }
 
 // mean relative luminance of a canvas, sampled on a small copy
@@ -149,6 +296,10 @@ function buildAmbient(lit, factor) {
   c.fillStyle = `rgb(${Math.round(v * 0.86)},${Math.round(v * 0.94)},${v})`; // cool, moonlit
   c.fillRect(0, 0, a.width, a.height);
   c.globalCompositeOperation = 'source-over';
+  // moonlight scales with the same factor (stays proportionate at any ambient target)
+  c.globalAlpha = Math.min(1, factor * 6);
+  drawMoonShaft(c, a.width, a.height);
+  c.globalAlpha = 1;
   return a;
 }
 
@@ -156,14 +307,17 @@ export class Room {
   constructor() {
     this.lit = null; this.ambient = null; this.ambientLuminance = null;
     this.beam = document.createElement('canvas');
+    this.textures = null;   // set by setTextures() once loaded (R95)
   }
+
+  setTextures(t) { this.textures = t || null; }
 
   // post(ctx): draws the static screen effects (vignette + scanlines) so the ambient level is
   // calibrated against the frame the player actually sees, not the bare room layer.
   resize(W, H, post = null) {
     this.W = W; this.H = H;
     const raw = document.createElement('canvas'); raw.width = W; raw.height = H;
-    drawRoom(raw.getContext('2d'), W, H);
+    drawRoom(raw.getContext('2d'), W, H, this.textures);
     // lit layer: the room as the lantern shows it — brighter and warmer than the raw art
     const lit = document.createElement('canvas'); lit.width = W; lit.height = H;
     const lc = lit.getContext('2d');
@@ -197,7 +351,7 @@ export class Room {
   // frame), one soft mask and one warm glow sprite, drawn scaled to the current radius.
   _buildBeamCache() {
     const H = this.H;
-    const maxR = Math.ceil(H * 0.36);                    // > 0.30 H * max flicker
+    const maxR = Math.ceil(H * 0.5);                     // > 0.30 H x flicker x lens x Wide Wick (Step 5)
     this.maxR = maxR;
     this.beam.width = this.beam.height = maxR * 2 + 4;
     const mk = (size, stops) => {

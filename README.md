@@ -10,7 +10,9 @@ Point. Reveal. Banish.
 light-gun sensing method (no photodiode/CRT flash detection) and never claims to be.
 
 All ghosts are original and drawn in code; all audio is synthesised with Web Audio; no
-third-party game names, characters, logos, fonts or copyrighted audio.
+third-party game names, characters, logos, fonts or copyrighted audio. The wall, panelling
+and floor surfaces use three CC0 photo textures from Poly Haven, bundled and credited in
+THIRD_PARTY_NOTICES.md; everything else in the room is drawn in code.
 
 > Development of Ghost Light started during the hackathon with AI assistance.
 
@@ -53,9 +55,46 @@ Three kinds of soul haunt the parlour. All of them are drawn in code and visible
 | Shade | large | 2 | 3 | stares, drifts closer, is knocked back when hit |
 | Lurker | medium | 1 | 2 | freezes while lit, creeps toward the lantern when dark; if it reaches you it snuffs 15% oil |
 
+| The Widow (boss) | large | 4 / 5 / 6 | 15 | every 4th night; blinks away when struck, calls Wisps |
+
 Tip: a Lurker only moves while it is dark, so keep it in the beam or shutter only briefly.
-Each banished soul returns 8% oil and plays a spiral of motes. Up to 3 souls appear at
-once (one more per 4 banished). The best score is kept in this browser (`localStorage`).
+Each banished soul returns oil (12% on Easy, 10% Normal, 8% Nightmare) and plays a spiral
+of motes. Sizes above are Nightmare; Easy souls are 1.75x larger, Normal 1.3x.
+
+### Runs, nights and progression
+- **Difficulty** (Settings): **Easy** (default), Normal, Nightmare (= the Step 4 tuning).
+  Easy: souls 1.75x larger, 45% slower, Wisps flee at half speed, oil drains at 55% and
+  refills 1.4x faster, a Lurker steals 5% oil, chain window 4.5 s, no Lurkers before night 3.
+  It applies from the next run.
+- **Nights:** each night has a quota (Easy 4, +2 per night). Night 1 is Wisps only, Shades
+  join on night 2, then Lurkers. Every 4th night the Widow comes; the night ends when she falls.
+- **Chain:** strike again within the window and the chain grows; the multiplier is
+  1 + chain/3 (max x5). A miss breaks it. A cleared night adds 10 x night x (0.5 + oil).
+- **Dawn:** after each night, +35% oil and a choice of one of 3 **charms** (11 in all, such as
+  Wide Wick, Frugal Flame, Blessed Oil, Mercy and Grave Bell) that last for the run.
+- **Embers** come from every run (score / 4 + 5 per dawn) and buy permanent **Workshop**
+  upgrades: Deep Reservoir, Polished Lens, Second Wick (relight once at 30%), Keeper's
+  Luck (4 charm choices), Ember Hoard, Starting Charm.
+- **Omens:** 14 achievements, each worth embers. The **Journal** shows each soul you have
+  met (with its lore) and every omen.
+- **Tonight's Haunting:** one daily run seeded by the UTC date (the same souls and charm
+  offers for everyone that day), Normal difficulty, its own best, +50% embers.
+- **First run:** short hints teach sweeping, striking, shuttering, chains and each new soul
+  (each shown once).
+- Everything is saved in this browser only (`localStorage`, one versioned key, repaired if
+  damaged). Settings → **Reset progress** erases it. The Step 4 best score is migrated as
+  the Nightmare best.
+
+### Room, performance, install
+- The parlour uses CC0 photo textures (wallpaper, panelling, floorboards in perspective),
+  baked occlusion and contact shadows, a dead chandelier and a moonlight shaft from the
+  window. If the textures cannot load, the code-drawn room is used. The dark is still
+  calibrated to about L* 6.
+- An automatic quality governor measures frame time and drops dust, particles and grain if
+  frames run long, then restores them when there is headroom (Debug shows the tier).
+- The laptop page is installable (manifest + service worker). After one visit it opens
+  offline in mouse mode; pairing a phone always needs the network. The service worker is
+  network-first, so a new deploy shows on the next load.
 
 ### Smooth scope
 The laptop draws the phone's aim through snapshot interpolation: about 30–120 ms behind the
@@ -162,6 +201,18 @@ with ~60° vertical field of view (not measured on the Nothing Phone (3a)).
   screen as the camera sees it, including glare and reflections of people or rooms). An
   inaccurate solution could expose a thin edge just outside the screen. **Review every
   recording before sharing it.**
+
+## Selling it (research notes; nothing implemented)
+No payment, account or analytics code is in the game. What the research found:
+- itch.io accepts payment for browser (HTML5) games only as pay-what-you-want donations; a
+  paid game there must be a download ([itch.io forum](https://itch.io/t/6277781/can-i-lock-browser-based-html-game-behind-paywall),
+  [itch.io developers](https://itch.io/developers)). A common model is a free web demo plus a paid download.
+- Replay value is what supports a price ([pricing notes](https://www.cloudspress.com/how-to-price-an-indie-game-on-steam-without-undercutting-its-long-term-revenue/)).
+  Persistent upgrades that survive a failed run are the usual "one more run" hook in roguelites
+  ([meta progression](https://heroiclabs.com/blog/what-is-meta-progression-in-games/)), which is why Step 5 adds
+  Embers, the Workshop, omens and a daily run.
+- The unusual hook here is a phone used as a light gun without extra hardware. A store page
+  would need a short clip of it working on a real phone, and that has not been recorded yet.
 
 ## Deploy (GitHub + Render free plan)
 

@@ -4,19 +4,20 @@
 
 import { uiRects } from '../shared/ui-layout.js';
 
-export const SCREENS = ['title', 'notice', 'pairing', 'play', 'gameover', 'calibrate'];
+export const SCREENS = ['title', 'notice', 'pairing', 'play', 'dawn', 'workshop', 'journal', 'gameover', 'calibrate'];
 
 const $ = (id) => document.getElementById(id);
 
 // element id -> ui-layout rect name
 const PLACEMENT = {
   'screen-title': 'card', 'screen-notice': 'card', 'screen-pairing': 'card', 'screen-gameover': 'card',
+  'screen-dawn': 'card', 'screen-workshop': 'card', 'screen-journal': 'card',
   'screen-calibrate': 'calibPanel', 'hud-top': 'topBar', 'aim-lost': 'aimLost', 'a11y-bar': 'a11yBar',
-  ledger: 'ledger', debug: 'debug', toast: 'toast',
+  ledger: 'ledger', debug: 'debug', toast: 'toast', hint: 'hint',
 };
 
 // Bars get a fixed height; panels may be shorter than their rect (max-height) but never larger.
-const FIXED_HEIGHT = new Set(['topBar', 'aimLost', 'a11yBar', 'toast']);
+const FIXED_HEIGHT = new Set(['topBar', 'aimLost', 'a11yBar', 'toast', 'hint']);
 
 export function placeAll(W, H) {
   const rects = uiRects(W / H);
