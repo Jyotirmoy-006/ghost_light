@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ghost Light — Host</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="host">
@@ -21,37 +22,42 @@
 
   <canvas id="scene" class="scene"></canvas>
 
-  <!-- Corner seals: ALWAYS the top layer, never covered. -->
+  <!-- Corner seals: ALWAYS the top layer during play; no play-time UI is above them. -->
   <canvas id="seals" class="seals"></canvas>
 
+  <!-- HUD lives in the top band BETWEEN the two top seals (never over a seal), and is
+       hidden entirely while a trial block runs so it can never cover or eat a target. -->
   <div id="hud" class="hud" hidden>
-    <div class="hud-left">
-      <div id="fps" class="mono"></div>
-      <div id="aim-status" class="mono"></div>
-    </div>
-    <div class="hud-right">
-      <div id="room-line"></div>
+    <div id="hud-panel" class="hud-panel">
       <div id="pair-ui">
         <div id="qr" class="qr"></div>
         <div id="room-code" class="mono big"></div>
         <div id="pair-status" class="mono"></div>
       </div>
-      <div id="controls">
-        <button id="btn-lantern">Lantern room</button>
-        <button id="btn-trial">Scored trial</button>
-        <button id="btn-zero">Zero aim</button>
-        <button id="btn-export" hidden>Export JSON</button>
+      <div class="hud-col">
+        <div id="room-line"></div>
+        <div id="fps" class="mono"></div>
+        <div id="aim-status" class="mono"></div>
+        <div id="controls">
+          <button id="btn-lantern">Lantern room</button>
+          <button id="btn-trial">Scored trial</button>
+          <button id="btn-zero">Zero aim</button>
+          <button id="btn-export" hidden>Export JSON</button>
+          <button id="btn-hide-panel" title="Hide this panel (press H to toggle)">Hide panel (H)</button>
+        </div>
         <div id="trial-blocks" hidden>
           <button data-block="front">Front (7)</button>
           <button data-block="left">~30° Left (7)</button>
           <button data-block="right">~30° Right (6)</button>
           <button data-block="restart">Restart (10)</button>
         </div>
-        <label class="slider-line">Seal brightness
-          <input type="range" id="seal-brightness" min="15" max="100" value="100">
-        </label>
-        <label><input type="checkbox" id="opt-mute2"> Mute</label>
-        <label><input type="checkbox" id="opt-reduce2"> Reduce effects</label>
+        <div class="hud-options">
+          <label class="slider-line">Seal brightness
+            <input type="range" id="seal-brightness" min="15" max="100" value="100">
+          </label>
+          <label><input type="checkbox" id="opt-mute2"> Mute</label>
+          <label><input type="checkbox" id="opt-reduce2"> Reduce effects</label>
+        </div>
         <span id="audio-hint" class="mono"></span>
       </div>
     </div>

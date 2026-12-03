@@ -9,6 +9,27 @@
   sends it; the phone detects the same corners in camera pixels. Only these numbers cross
   the link; no images do.
 
+## Dictionary (configurable, chosen by measurement)
+- The installed js-aruco2 offers exactly two dictionaries: `ARUCO` (25-bit, 5x5 inner grid,
+  1023 codes — the nearest available to ARUCO_4X4_1000) and `ARUCO_MIP_36h12` (36-bit).
+  The production default is the one with the best reliability at 1 m and 30 deg in the
+  synthetic integration comparison (same poses, blur, noise, 720p and 1080p). The choice
+  stays configurable end to end (worker detection, host code generation, tests).
+- Acceptance (all dictionaries): only known seal ids, dedupe per id (lowest hamming),
+  at least 2 full markers, RMS reprojection below 0.02. For the 25-bit `ARUCO` dictionary
+  require hamming 0 (at most 2 only if the comparison test shows a clear benefit). A wrong
+  id never contributes correspondences and never produces aim.
+
+## Seals
+- Marker side: about 22% of viewport height, white quiet zone 25% of the side per side
+  (measured: 15% failed from 1.25 m at 720p, 25% reliable to 1.5 m at 30 deg), always on
+  the top layer, kept clear of the play/trial area and of every HUD element.
+- Layout is defined once in shared/seals.js and used by the host drawing, the coordinates
+  sent to the phone, and the synthetic tests. Horizontal positions are computed in height
+  units across the full aspect width, so the right-hand seals sit at the right edge.
+- Production default dictionary: ARUCO_MIP_36h12, acceptance hamming <= 4 (chosen by the
+  synthetic comparison; ARUCO 25-bit available with hamming 0).
+
 ## Homography (camera → screen)
 - A planar target (the laptop screen) under a pinhole camera gives an exact projective map
   between the two planes: a 3x3 homography H. We estimate H by normalised DLT over ALL
@@ -27,6 +48,8 @@
 - 90° rotation of the camera image is handled by rotating the image before detection; the
   homography is then computed in the rotated frame, so no coordinate remapping is needed.
 - One optional zeroing step stores an additive offset (screen units) applied after H.
+  Zeroing is invalidated (must be redone) when the camera device or capture resolution
+  changes.
 
 ## Smoothing and shots
 - One Euro filter on the screen-space aim: min cutoff ~1.0 Hz, beta ~0.007 tuned for hand
@@ -43,3 +66,10 @@
 - Aspect-correct test: convert normalised x by the viewport aspect into "height units"
   (x_norm * aspect, y_norm), target centre likewise; hit iff Euclidean distance ≤ radius
   (7.5% of viewport height, in height units). Radius never depends on width.
+
+## Privacy mask (phone display)
+- The phone must never display raw camera frames. The only renderable camera-derived pixels
+  are those inside the detected screen quadrilateral from the SAME frame's solution,
+  inset ~2%; everything else is opaque black, plus a fixed centre crosshair.
+- Fail closed: null, invalid or non-convex quadrilateral → fully black view with AIM LOST.
+  A previous quadrilateral is never reused. Nothing is sent, saved or uploaded.

@@ -174,3 +174,19 @@ export function solveAim(pairs, frameCenter, opts = {}) {
 }
 
 export const HOMOGRAPHY_MIN_PAIRS = 8;
+
+export function invertHomography(H) {
+  if (!Array.isArray(H) || H.length !== 3) return null;
+  for (const row of H) if (!Array.isArray(row) || row.length !== 3 || !row.every(Number.isFinite)) return null;
+  return mat3Inv(H);
+}
+
+// Same reliability rules as solveAim, but also returns H (camera->screen) for this frame so
+// the phone view can build the SAME frame's screen quadrilateral. {aim, H} or null.
+export function solveFrame(pairs, frameCenter, opts = {}) {
+  const aim = solveAim(pairs, frameCenter, opts);
+  if (!aim) return null;
+  const H = computeHomography(pairs.map((p) => p.cam), pairs.map((p) => p.screen));
+  if (!H) return null;
+  return { aim, H };
+}

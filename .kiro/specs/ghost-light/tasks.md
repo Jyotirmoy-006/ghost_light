@@ -26,7 +26,7 @@ Tick a task only after its check passes.
 - [x] T15 public/lantern.js + audio.js: lantern room, ghost, synth audio (R18–R22)
 - [x] T16 public/trial.js: blocks, presets, export (R24–R28)
 - [x] T17 public/styles.css: art direction + accessibility (R9 layering, a11y)
-- [ ] T18 mouse mode (R8) — implemented (mouse aim + click in host.js); browser run NOT DONE, so unticked
+- [x] T18 mouse mode (R8) — RAN in real headless Chrome 158 (npm run e2e): beam follows mouse, click, front block 7 shots (6 hit / 1 miss as planned), JSON export verified
 
 ## Tests & verification
 - [x] T19 property tests P1–P9 (fast-check) all pass
@@ -34,3 +34,15 @@ Tick a task only after its check passes.
 - [x] T21 server smoke test passes (R39)
 - [x] T22 npm test (28/28), npm ls, npm audit clean; git commit
 - [x] T23 README, THIRD_PARTY_NOTICES, evidence/README with GATE text
+
+## Step 2 — robustness & privacy
+- [x] T24 Dictionary comparison: ARUCO 25-bit vs MIP_36h12, same poses/blur/noise, 720p+1080p, table; default = winner, configurable (R41) — MIP_36h12 chosen (720p 45/48 vs 40/48); table in README
+- [x] T25 Seal size 22% + play-area clearance; presets re-checked (R42) — layout + preset clearance property tests pass; quiet zone 25% by measurement
+- [x] T26 Acceptance tightening + wrong-id-never-aim tests (R43, R44) — unit, property and real-detector tests pass
+- [x] T27 Capture default 1280x720, remembered high-res toggle; camera selector with re-zero requirement (R45, R46) — checked in Chrome e2e (fake camera)
+- [x] T28 Debug shows camera resolution + dictionary (R47) — checked in Chrome e2e
+- [x] T29 /shared/privacy-mask.js + P10/P11 fast-check tests + DOM-wiring test (R48–R50) — pass; fail-closed view also checked in Chrome
+- [x] T30 README privacy note; verify (npm test/audit/start); commit
+- [x] T31 Browser end-to-end incl. mouse mode — RAN: 31/31 checks, real headless Chrome via DevTools protocol (no Playwright dependency)
+
+- [x] T32 Fixes found by the browser check (R51–R53): HUD over a seal and over the right-edge target; full-screen trigger layer blocking every phone control; debug overlay blocking buttons; /gun route 404; seals only sent before the gun joined; right-hand seals drawn mid-screen (step-1 layout bug)

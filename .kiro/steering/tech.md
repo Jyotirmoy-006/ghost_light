@@ -26,20 +26,33 @@
 - Mouse mode: the full laptop experience must also work with mouse aim and click, no phone.
 
 ## Tracking pipeline (canonical)
-1. Laptop draws 4 corner-seal markers (ARUCO_MIP_36h12 via js-aruco2), ~18% of viewport height
-   each, white quiet zone, on the top layer. A brightness slider handles camera glare.
+1. Laptop draws 4 corner-seal markers (dictionary configurable: ARUCO 25-bit or
+   ARUCO_MIP_36h12 via js-aruco2), ~22% of viewport height each, white quiet zone, on the
+   top layer. A brightness slider handles camera glare.
 2. Laptop sends the exact normalised screen coordinates of every marker corner, measured from
    the real layout; resends on resize and fullscreen change.
-3. Phone (rear camera, portrait, ~1280x720 requested) detects markers in a Web Worker at a
-   configurable processing resolution; frames are dropped rather than queued.
+3. Phone (rear camera, portrait; default capture 1280x720, remembered optional 1920x1080;
+   camera selectable and remembered) detects markers in a Web Worker at a configurable
+   processing resolution; frames are dropped rather than queued.
 4. Homography camera→screen from all detected corners (least squares DLT), minimum 2 markers.
-   Degenerate/unreliable solutions return null → AIM LOST; never show a stale position as live
-   and never allow a hit while lost.
-5. Optional one-time zeroing stores an offset. Aim is smoothed with a One Euro filter.
+   Only known seal ids, dedupe per id, hamming policy per dictionary (0 for the 25-bit
+   dictionary unless tests show clear benefit of 2), RMS reprojection < 0.02. Degenerate or
+   unreliable solutions return null → AIM LOST; never show a stale position as live and
+   never allow a hit while lost.
+5. Optional one-time zeroing stores an offset; zeroing is invalidated by camera or capture
+   changes. Aim is smoothed with a One Euro filter.
 6. A shot uses the latest valid aim at or before (touch time − 80 ms); the sample is rejected if
    older than 200 ms at lookup. The shot message carries the aim coordinates.
 7. Debug overlay (toggle): markers seen, tracking FPS, detection time, RTT, transport (P2P or
-   RELAY), AIM LOST count.
+   RELAY), AIM LOST count, actual camera resolution, active dictionary.
+
+## Privacy (phone camera)
+- The capture video element is NEVER attached to the DOM and is never displayed.
+- A "Phone view" toggle draws ONLY the pixels inside the detected screen quadrilateral
+  (same-frame solution, ~2% inset) to a canvas; everything else is opaque black; a fixed
+  centre crosshair is drawn. No reliable solution, invalid or non-convex quad → fully
+  black with AIM LOST; old quadrilaterals are never reused.
+- No camera-derived image data is ever sent, saved or uploaded (only aim/events cross).
 
 ## Error handling
 If a dependency is missing, unsuitable or its licence is incompatible: STOP and report.

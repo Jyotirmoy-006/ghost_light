@@ -3,10 +3,16 @@
 // (shared/homography.js) so the solver cannot grade itself.
 
 import jsAruco from 'js-aruco2';
+import { sealLayout } from '../../shared/seals.js';
 
-const dictionary = new jsAruco.AR.Dictionary('ARUCO_MIP_36h12');
-export const MARK_SIZE = dictionary.markSize; // 8
-export function markerCode(id) { return dictionary.codeList[id]; }
+const dictionaries = {};
+function dict(name) {
+  if (!dictionaries[name]) dictionaries[name] = new jsAruco.AR.Dictionary(name);
+  return dictionaries[name];
+}
+export const DICT_NAMES = ['ARUCO', 'ARUCO_MIP_36h12'];
+export function markSizeOf(dictName) { return dict(dictName).markSize; }
+export function markerCode(id, dictName = 'ARUCO_MIP_36h12') { return dict(dictName).codeList[id]; }
 
 // Screen plane: centred at origin, z = 0, width w, height h (metres).
 export function makeScreen(w = 0.3445, h = 0.1938) { // 15.6" 16:9 laptop
@@ -102,8 +108,10 @@ export function renderSealScene({ imgW = 720, imgH = 1280, screen, camera, sealD
     const w3 = sub(c[1], c[0]);
     const h3 = sub(c[3], c[0]);
     const wLen = Math.hypot(w3.x, w3.y), hLen = Math.hypot(h3.x, h3.y);
-    const q = seal.quiet ?? 0.03;
-    const code = markerCode(seal.id);
+    const q = seal.quiet ?? 0.25; // quiet zone as a FRACTION OF THE MARKER SIDE
+    const dictName = seal.dict ?? 'ARUCO_MIP_36h12';
+    const MARK_SIZE = markSizeOf(dictName);
+    const code = markerCode(seal.id, dictName);
     // pixel bbox of the whole seal (marker + quiet zone)
     const ext = [
       add(add(c[0], mul(w3, -q)), mul(h3, -q)),
@@ -137,7 +145,7 @@ export function renderSealScene({ imgW = 720, imgH = 1280, screen, camera, sealD
             const cu = Math.min(MARK_SIZE - 1, Math.max(0, Math.floor(mu)));
             const cv2 = Math.min(MARK_SIZE - 1, Math.max(0, Math.floor(mv)));
             const border = cu === 0 || cu === MARK_SIZE - 1 || cv2 === 0 || cv2 === MARK_SIZE - 1;
-            value = border ? black : (code[(cv2 - 1) * 6 + (cu - 1)] === '1' ? white : black);
+            value = border ? black : (code[(cv2 - 1) * (MARK_SIZE - 2) + (cu - 1)] === '1' ? white : black);
           }
         }
         if (value !== null) {
@@ -175,21 +183,13 @@ function boxBlur(buf, w, h, passes) {
 }
 
 // The host's real seal layout (must match public/host.js).
-export function sealLayoutForScreen(screen) {
-  const size = 0.18, quiet = 0.03, margin = 0.05;
+// The host's real seal layout comes from shared/seals.js (the layout is the ground truth the
+// laptop draws; it is not part of the solver, so sharing it does not let the solver grade
+// itself). size/margin in viewport-height units; quietFrac = quiet zone fraction of side.
+export function sealLayoutForScreen(screen, { size = 0.22, quietFrac = 0.25, margin = 0.04, dict = 'ARUCO_MIP_36h12', ids = [10, 40, 70, 100] } = {}) {
   const aspect = screen.w / screen.h;
-  const x0 = margin + quiet, y0 = margin + quiet;
-  const x1 = 1 - margin - quiet - size, y1 = 1 - margin - quiet - size;
-  const anchors = [
-    { id: 10, cx: x0, cy: y0 }, { id: 40, cx: x1, cy: y0 },
-    { id: 70, cx: x0, cy: y1 }, { id: 100, cx: x1, cy: y1 },
-  ];
-  return anchors.map(({ id, cx, cy }) => ({
-    id, quiet,
-    corners: [
-      { x: cx / aspect, y: cy }, { x: (cx + size) / aspect, y: cy },
-      { x: (cx + size) / aspect, y: cy + size }, { x: cx / aspect, y: cy + size },
-    ],
+  return sealLayout(aspect, { size, quietFrac, margin, ids }).map((s) => ({
+    id: s.id, quiet: quietFrac, dict, corners: s.corners,
   }));
 }
 

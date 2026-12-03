@@ -9,21 +9,22 @@ const BLOCKS = {
   restart: 10,
 };
 
-// Preset positions (normalised, x scaled by aspect when used). They cover centre, edges and
-// areas near the corners, kept clear of the seals (seals occupy the outer ~12% ring).
-const PRESETS = [
-  { x: 0.50, y: 0.50 }, // centre
-  { x: 0.30, y: 0.50 }, { x: 0.70, y: 0.50 }, // left/right middle
-  { x: 0.50, y: 0.28 }, { x: 0.50, y: 0.72 }, // top/bottom middle
-  { x: 0.20, y: 0.25 }, { x: 0.80, y: 0.25 }, // near corners
-  { x: 0.20, y: 0.75 }, { x: 0.80, y: 0.75 },
-  { x: 0.35, y: 0.35 }, { x: 0.65, y: 0.35 }, { x: 0.35, y: 0.65 }, { x: 0.65, y: 0.65 },
-  { x: 0.12, y: 0.50 }, { x: 0.88, y: 0.50 }, // edges
-  { x: 0.50, y: 0.16 }, { x: 0.50, y: 0.84 },
-  { x: 0.26, y: 0.16 }, { x: 0.74, y: 0.16 },
-  { x: 0.26, y: 0.84 }, { x: 0.74, y: 0.84 },
-  { x: 0.40, y: 0.50 }, { x: 0.60, y: 0.50 },
-  { x: 0.50, y: 0.40 }, { x: 0.50, y: 0.60 },
+// Preset positions (screen-normalised). They cover centre, edges and areas near the corners
+// and never overlap the 22% seals or their quiet zones for laptop aspects 1.25–2.4
+// (checked by test/seals.test.js). Positions and target size are fixed for the whole session.
+export const PRESETS = [
+  { x: 0.50, y: 0.50 },                                               // centre
+  { x: 0.08, y: 0.50 }, { x: 0.92, y: 0.50 },                         // left / right edge
+  { x: 0.50, y: 0.10 }, { x: 0.50, y: 0.90 },                         // top / bottom edge
+  { x: 0.10, y: 0.46 }, { x: 0.90, y: 0.46 },                         // beside corner seals
+  { x: 0.10, y: 0.54 }, { x: 0.90, y: 0.54 },
+  { x: 0.36, y: 0.42 }, { x: 0.64, y: 0.42 },                         // diagonal near corners
+  { x: 0.36, y: 0.58 }, { x: 0.64, y: 0.58 },
+  { x: 0.35, y: 0.50 }, { x: 0.65, y: 0.50 },
+  { x: 0.50, y: 0.30 }, { x: 0.50, y: 0.70 },
+  { x: 0.40, y: 0.15 }, { x: 0.60, y: 0.15 },                         // near top / bottom edge
+  { x: 0.40, y: 0.85 }, { x: 0.60, y: 0.85 },
+  { x: 0.25, y: 0.50 }, { x: 0.75, y: 0.50 },
 ];
 
 export class Trial {
@@ -36,6 +37,11 @@ export class Trial {
   }
 
   get quota() { return BLOCKS[this.block] ?? 0; }
+
+  // Stop the running block without discarding fired shots (they stay in the export).
+  abandon() {
+    this.target = null;
+  }
 
   startBlock(name) {
     if (!BLOCKS[name]) return false;

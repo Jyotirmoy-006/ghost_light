@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { computeHomography, applyHomography, solveAim } from '../shared/homography.js';
 import {
-  makeScreen, makeCamera, sealLayoutForScreen, markerCode, MARK_SIZE,
+  makeScreen, makeCamera, sealLayoutForScreen,
 } from './helpers/synthetic-camera.js';
 
 const screen = makeScreen();

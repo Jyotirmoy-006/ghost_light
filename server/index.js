@@ -10,7 +10,11 @@ import { Rooms } from './rooms.js';
 import { MAX_MESSAGE_BYTES, validateEnvelope, validatePayload } from '../shared/protocol.js';
 
 const AR = jsAruco.AR;
-const dictionary = new AR.Dictionary('ARUCO_MIP_36h12');
+// Host code generation uses the same js-aruco2 dictionaries the worker detects with.
+const DICTS = {
+  ARUCO_MIP_36h12: new AR.Dictionary('ARUCO_MIP_36h12'),
+  ARUCO: new AR.Dictionary('ARUCO'),
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -33,6 +37,7 @@ function serveStatic(req, res) {
   try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
   catch { res.writeHead(400); res.end('bad url'); return; }
   if (urlPath === '/') urlPath = '/index.html';
+  if (urlPath === '/gun') urlPath = '/gun.html'; // the pairing QR links to /gun?room=CODE
   if (urlPath === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, uptime: process.uptime() }));
@@ -49,12 +54,16 @@ function serveStatic(req, res) {
     return;
   }
   if (urlPath === '/api/marker-codes.js') {
-    const ids = new URL(req.url, 'http://x').searchParams.getAll('id');
+    const q = new URL(req.url, 'http://x').searchParams;
+    const dictName = Object.prototype.hasOwnProperty.call(DICTS, q.get('dict')) ? q.get('dict') : 'ARUCO_MIP_36h12';
+    const dictionary = DICTS[dictName];
+    const ids = q.getAll('id').slice(0, 16);
     const entries = ids
       .map((s) => parseInt(s, 10))
       .filter((n) => Number.isInteger(n) && n >= 0 && n < dictionary.codeList.length)
       .map((n) => [n, dictionary.codeList[n]]);
-    const body = `// generated from js-aruco2 ARUCO_MIP_36h12\n` +
+    const body = `// generated from js-aruco2 ${dictName}\n` +
+      `export const DICTIONARY = ${JSON.stringify(dictName)};\n` +
       `export const MARK_SIZE = ${dictionary.markSize};\n` +
       `export default { ${entries.map(([n, c]) => `"${n}": ${JSON.stringify(c)}`).join(', ')} };\n`;
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });

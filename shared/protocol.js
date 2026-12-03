@@ -15,7 +15,7 @@ function coord(v) {
 }
 
 function checkSeal(s) {
-  if (!isObj(s) || !intIn(s.id, 0, 249)) return null;
+  if (!isObj(s) || !intIn(s.id, 0, 1022)) return null; // ARUCO has 1023 codes, MIP 250
   if (!Array.isArray(s.corners) || s.corners.length !== 4) return null;
   for (const c of s.corners) if (!isObj(c) || !coord(c.x) || !coord(c.y)) return null;
   return s;
@@ -28,7 +28,12 @@ export function validatePayload(msg, dir) {
     case 'seals': {
       if (!Array.isArray(msg.seals) || msg.seals.length < 1 || msg.seals.length > 4) return null;
       for (const s of msg.seals) if (!checkSeal(s)) return null;
-      return { type: 'seals', seals: msg.seals };
+      const out = { type: 'seals', seals: msg.seals };
+      if (msg.dict !== undefined) {
+        if (msg.dict !== 'ARUCO_MIP_36h12' && msg.dict !== 'ARUCO') return null;
+        out.dict = msg.dict;
+      }
+      return out;
     }
     case 'aim': {
       if (dir !== 'gun->host') return null;

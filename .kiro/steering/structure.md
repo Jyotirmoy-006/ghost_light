@@ -11,12 +11,14 @@
 /shared/filter.js         One Euro filter
 /shared/aim-history.js    timestamped aim buffer
 /shared/hit-test.js       aspect-correct hit test
+/shared/privacy-mask.js   phone-view masking geometry (pure)
 /public/index.html, /public/host.js   laptop (host)
 /public/gun.html, /public/gun.js      phone (gun)
 /public/tracker-worker.js             marker detection in a Web Worker
 /public/transport.js                  WebRTC with WebSocket fallback
 /public/lantern.js, /public/audio.js, /public/trial.js, /public/styles.css
 /test/*.test.js, /test/helpers/synthetic-camera.js
+/test/privacy-mask.test.js (P10, P11)
 /evidence/README.md       user-saved exports only; never generated or edited
 ```
 

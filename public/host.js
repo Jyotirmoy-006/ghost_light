@@ -4,11 +4,13 @@ import { Transport } from './transport.js';
 import { LanternRoom } from './lantern.js';
 import { Trial, BLOCKS } from './trial.js';
 import { GhostAudio } from './audio.js';
+import { SEAL_IDS, DEFAULT_DICTIONARY, isDictionary, sealLayout as computeSealLayout, sealExtentH } from '../shared/seals.js';
 
-const SEAL_IDS = [10, 40, 70, 100]; // TL, TR, BL, BR
-const SEAL_SIZE_H = 0.18;   // marker side: 18% of viewport height
-const SEAL_QUIET_H = 0.03;  // white quiet zone each side (height units)
-const SEAL_MARGIN_H = 0.05; // distance of quiet zone from screen edge (height units)
+// Dictionary: default chosen by the synthetic comparison; ?dict=ARUCO overrides (configurable).
+const DICTIONARY = (() => {
+  const d = new URLSearchParams(location.search).get('dict');
+  return d && isDictionary(d) ? d : DEFAULT_DICTIONARY;
+})();
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,75 +38,57 @@ let roomCode = null;
 let transport = null;
 let fpsCounter = { frames: 0, t: performance.now(), value: 0 };
 
+function sealBandPx() { return sealExtentH() * H; }
+
 function resize() {
   W = innerWidth; H = innerHeight; aspect = W / H;
+  // keep the HUD's CSS band in sync with the real seal layout
+  document.documentElement.style.setProperty('--seal-band', `${(sealExtentH() * 100).toFixed(3)}vh`);
   for (const c of [sceneCanvas, sealCanvas]) { c.width = W; c.height = H; }
   drawSeals();
   sendSeals();
 }
 
 // ---- seals (top layer, never covered) ----
-function sealLayout() {
-  // All dimensions in height units; marker side 0.18, quiet zone 0.03 each side.
-  const size = SEAL_SIZE_H, quiet = SEAL_QUIET_H, margin = SEAL_MARGIN_H;
-  const x0 = margin + quiet, y0 = margin + quiet;
-  const x1 = 1 - margin - quiet - size, y1 = 1 - margin - quiet - size;
-  const anchors = [
-    { id: SEAL_IDS[0], cx: x0, cy: y0 },          // TL
-    { id: SEAL_IDS[1], cx: x1, cy: y0 },          // TR
-    { id: SEAL_IDS[2], cx: x0, cy: y1 },          // BL
-    { id: SEAL_IDS[3], cx: x1, cy: y1 },         // BR
-  ];
-  return anchors.map(({ id, cx, cy }) => {
-    // corners of the black marker square, normalised screen coords, order TL TR BR BL
-    const hx = (v) => v / aspect;
-    return {
-      id,
-      corners: [
-        { x: hx(cx), y: cy },
-        { x: hx(cx + size), y: cy },
-        { x: hx(cx + size), y: cy + size },
-        { x: hx(cx), y: cy + size },
-      ],
-      // pixel geometry for drawing: quiet zone rect (top-left, size incl. quiet)
-      quietRect: { x: (cx - quiet) / aspect, y: cy - quiet, w: (size + 2 * quiet) / aspect, h: size + 2 * quiet },
-    };
-  });
-}
+// Layout comes from shared/seals.js: marker side 22% of viewport height, quiet zone 25% of
+// the side, kept clear of the trial targets (tested). The same numbers are sent to the gun.
+function sealLayout() { return computeSealLayout(aspect); }
 
 function drawSeals() {
   zctx.clearRect(0, 0, W, H);
   if (!markerCodes) return;
-  const sizePx = SEAL_SIZE_H * H;
-  const mod = sizePx / 8;
-  const quietPx = SEAL_QUIET_H * H;
+  // brightness slider dims both the white quiet zone and the white modules (glare control)
+  const b = sealBrightness;
+  const white = `rgb(${255 * b | 0},${255 * b | 0},${255 * b | 0})`;
   for (const seal of sealLayout()) {
-    const { corners, quietRect } = seal;
-    // white quiet zone
-    zctx.globalAlpha = sealBrightness;
-    zctx.fillStyle = `rgb(${255 * sealBrightness | 0},${255 * sealBrightness | 0},${255 * sealBrightness | 0})`;
-    zctx.fillRect(quietRect.x * W, quietRect.y * H, quietRect.w * W, quietRect.h * H);
-    // marker: 8x8 modules, 1-module black border, inner 6x6 code bits (1 = white)
+    const { corners, outer } = seal;
     const code = markerCodes[seal.id];
-    const ox = corners[0].x * W, oy = corners[0].y * H;
+    const n = Math.round(Math.sqrt(code.length)); // inner grid: 6 (MIP 36h12) or 5 (ARUCO)
+    const modules = n + 2;                         // + 1-module black border each side
+    // snap to whole pixels so module edges are crisp for the camera
+    const ox = Math.round(corners[0].x * W), oy = Math.round(corners[0].y * H);
+    const side = Math.round((corners[1].x - corners[0].x) * W);
+    const mod = side / modules;
+    zctx.fillStyle = white;
+    zctx.fillRect(outer.x * W, outer.y * H, outer.w * W, outer.h * H);
     zctx.fillStyle = '#000';
-    zctx.fillRect(ox, oy, sizePx, sizePx);
-    zctx.fillStyle = `rgb(${240 * sealBrightness | 0},${240 * sealBrightness | 0},${235 * sealBrightness | 0})`;
-    for (let r = 1; r <= 6; r++) {
-      for (let c = 1; c <= 6; c++) {
-        if (code[(r - 1) * 6 + (c - 1)] === '1') {
-          zctx.fillRect(ox + c * mod, oy + r * mod, mod, mod);
-        }
+    zctx.fillRect(ox, oy, side, side);
+    zctx.fillStyle = white;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (code[r * n + c] !== '1') continue;
+        const x0 = Math.round(ox + (c + 1) * mod), y0 = Math.round(oy + (r + 1) * mod);
+        const x1 = Math.round(ox + (c + 2) * mod), y1 = Math.round(oy + (r + 2) * mod);
+        zctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       }
     }
-    zctx.globalAlpha = 1;
   }
 }
 
 function sendSeals() {
   if (!transport) return;
   const seals = sealLayout().map(({ id, corners }) => ({ id, corners }));
-  transport.send({ type: 'seals', seals });
+  transport.send({ type: 'seals', seals, dict: DICTIONARY });
 }
 
 // ---- pairing ----
@@ -128,6 +112,10 @@ async function setupRoom() {
     log: (...a) => console.info('[transport]', ...a),
   });
   transport.connect();
+  // The server does not announce when a gun joins, so resend the seal layout every second
+  // (also on resize and fullscreen change). This covers late joins and reconnects.
+  sendSeals();
+  setInterval(sendSeals, 1000);
   setInterval(() => { if (transport) { phoneStats.rtt = transport.rtt; updateHud(); } }, 1000);
 }
 
@@ -212,6 +200,8 @@ function processShot(shot, source) {
       if (r.finished) {
         $('room-line').textContent = `Block "${trial.block}" finished — export your JSON`;
         $('btn-export').hidden = false;
+        blockActive = false;
+        applyHud();
       }
     }
   }
@@ -224,13 +214,31 @@ function bindControls() {
   $('btn-zero').onclick = () => { prevMode = mode; mode = 'zero'; sendMode(); };
   $('btn-export').onclick = exportTrial;
   for (const b of document.querySelectorAll('#trial-blocks button')) {
-    b.onclick = () => {
+    b.onclick = (e) => {
+      e.stopPropagation();
       trial.startBlock(b.dataset.block);
       const c = trial.current();
       if (transport) transport.send({ type: 'trialState', block: c.block, shotIndex: c.shotIndex, shotTotal: c.shotTotal });
       $('room-line').textContent = `Trial block "${b.dataset.block}" — ${c.shotTotal} shots, every pull counts`;
+      // hide the whole HUD for the block so nothing can cover or intercept a target
+      blockActive = true;
+      applyHud();
     };
   }
+  $('btn-hide-panel').onclick = () => { panelHidden = true; applyHud(); };
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && blockActive) {
+      // abandon the running block (shots already fired stay recorded and exportable)
+      trial.abandon();
+      blockActive = false;
+      $('room-line').textContent = 'Block abandoned (Esc) — fired shots are kept; pick a block to restart';
+      $('btn-export').hidden = !trial.records.length;
+      applyHud();
+    } else if ((e.key === 'h' || e.key === 'H') && started && !blockActive) {
+      panelHidden = !panelHidden;
+      applyHud();
+    }
+  });
   $('seal-brightness').oninput = (e) => {
     sealBrightness = Number(e.target.value) / 100;
     drawSeals();
@@ -246,8 +254,16 @@ function bindControls() {
   $('begin').onclick = () => {
     audio.start();
     $('warning').classList.remove('visible');
-    $('hud').hidden = false;
+    started = true;
+    applyHud();
   };
+}
+
+// HUD visibility: shown after the warning, hidden while a trial block runs or when the user
+// hides it (H). Its geometry is confined between the top seals by CSS (--seal-band).
+let started = false, blockActive = false, panelHidden = false;
+function applyHud() {
+  $('hud').hidden = !started || blockActive || panelHidden;
 }
 
 function exportTrial() {
@@ -300,6 +316,16 @@ function renderTrial(aim) {
   sctx.fillStyle = '#0a0b0e';
   sctx.fillRect(0, 0, W, H);
   const c = trial.current();
+  // status text is drawn FIRST so targets are always drawn over it (never covered)
+  sctx.fillStyle = '#9aa08f';
+  sctx.font = `${Math.max(13, 0.018 * H)}px Georgia`;
+  sctx.textAlign = 'center';
+  if (c.target) {
+    sctx.fillText(`${c.block} — shot ${c.shotIndex + 1} / ${c.shotTotal} — Esc to abandon`, W / 2, H - 0.012 * H);
+    sctx.textAlign = 'left';
+    sctx.fillText(`render ${fpsCounter.value | 0} fps`, sealBandPx() + 0.02 * H, H - 0.012 * H);
+    sctx.textAlign = 'center';
+  }
   if (c.target) {
     const rPx = 0.075 * H;
     const tx = c.target.x * W, ty = c.target.y * H;
@@ -321,10 +347,6 @@ function renderTrial(aim) {
       sctx.fillStyle = '#e8a94b';
       sctx.fill();
     }
-    sctx.fillStyle = '#9aa08f';
-    sctx.font = `${Math.max(14, 0.02 * H)}px Georgia`;
-    sctx.textAlign = 'center';
-    sctx.fillText(`${c.block} — shot ${c.shotIndex + 1} / ${c.shotTotal}`, W / 2, 0.06 * H);
   } else {
     sctx.fillStyle = '#9aa08f';
     sctx.font = `${Math.max(14, 0.024 * H)}px Georgia`;
@@ -349,7 +371,9 @@ function bindInput() {
     mouseAim = { x: e.clientX / W, y: e.clientY / H };
   });
   addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('#controls, #pair-ui, #warning, .overlay')) return;
+    if (e.button !== 0) return;
+    if (e.target.closest && e.target.closest('#hud-panel, #warning, .overlay')) return;
+    if (!started) return;
     processShot({ lost: false }, 'mouse');
   });
   addEventListener('resize', resize);
@@ -361,7 +385,7 @@ async function boot() {
   bindControls();
   bindInput();
   resize();
-  const params = new URLSearchParams([['id', 10], ['id', 40], ['id', 70], ['id', 100]]);
+  const params = new URLSearchParams([['dict', DICTIONARY], ...SEAL_IDS.map((id) => ['id', id])]);
   const mod = await import(`/api/marker-codes.js?${params}`);
   markerCodes = mod.default;
   drawSeals();

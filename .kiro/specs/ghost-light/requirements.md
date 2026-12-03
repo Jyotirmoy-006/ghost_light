@@ -91,6 +91,35 @@ Numbered EARS acceptance criteria. Each maps to tasks in tasks.md and to design.
   gun, and verify a relayed message arrives.
 - R40: render.yaml shall define one free Node web service.
 
+## Step 2 — tracking robustness and privacy mask
+- R41: The system shall evaluate the ARUCO 25-bit dictionary (nearest available to
+  ARUCO_4X4_1000 in js-aruco2) against ARUCO_MIP_36h12 with the same poses, blur and noise,
+  at 720p and 1080p, reporting seals detected, hamming and aim error for both; the more
+  reliable dictionary at 1 m and 30 deg shall be the default, and the choice shall stay
+  configurable end to end.
+- R42: The default seal size shall be about 22% of viewport height (quiet zone preserved,
+  brightness slider kept) while keeping seals clear of the play/trial area.
+- R43: Marker acceptance shall be known-id-only, deduped per id, minimum 2 full markers,
+  RMS reprojection below 0.02; for the 25-bit dictionary the hamming threshold shall be 0
+  (at most 2 only if the comparison shows a clear benefit).
+- R44: A marker detected with a wrong (unknown) id shall never produce aim (tested).
+- R45: The default capture shall remain 1280x720; a high-resolution (1920x1080) option shall
+  be a visible, remembered toggle.
+- R46: A camera selector shall be offered, remembered, and changing camera or capture shall
+  invalidate the zero offset (re-zeroing required).
+- R47: The debug overlay shall show the actual camera resolution and the active dictionary.
+- R48 (P10): No output pixel outside the inset screen quadrilateral differs from black.
+- R49 (P11): Null, invalid or non-convex quadrilateral input produces an all-black result;
+  the phone view fails closed and never reuses an old quadrilateral.
+- R50: The phone shall never display raw camera frames in any mode (video element never in
+  the DOM); the only camera-derived display is the masked phone view.
+- R51: During play no UI element shall overlap a seal or its quiet zone, and while a trial
+  block runs no UI shall cover or intercept a target (found in the step-2 browser check).
+- R52: Every phone control (HD, camera, phone view, debug, rotation, trigger) shall be the
+  topmost element at its own position, i.e. actually tappable (found in the browser check).
+- R53: The host shall resend the seal layout periodically (late joins/reconnects), and the
+  pairing URL /gun?room=CODE shall resolve to the gun page.
+
 ## GATE (4-hour go/no-go — copy unchanged; do not lower thresholds)
 
 Starts when this prompt is first run. All on the deployed HTTPS URL with the laptop on the 5G hotspot,

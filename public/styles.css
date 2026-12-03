@@ -18,7 +18,8 @@ html, body { margin: 0; height: 100%; background: var(--black); color: var(--ink
 .mono { font-family: Consolas, 'Courier New', monospace; }
 
 .scene { position: fixed; inset: 0; width: 100vw; height: 100vh; background: var(--black); }
-.seals { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 50; pointer-events: none; }
+/* Seals: above every play-time layer (scene, HUD). Only the pre-play warning (z 100) is higher. */
+.seals { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 90; pointer-events: none; }
 
 .overlay { position: fixed; inset: 0; z-index: 100; display: none; place-items: center;
   background: var(--black); text-align: center; }
@@ -30,31 +31,44 @@ html, body { margin: 0; height: 100%; background: var(--black); color: var(--ink
   color: var(--lantern); border: 1px solid var(--lantern); cursor: pointer; letter-spacing: 0.15em; }
 .big-btn:hover { background: rgba(232, 169, 75, 0.12); }
 
+/* HUD: confined to the top band between the two top seals. --seal-band (vh) is set by
+   host.js from shared/seals.js sealExtentH(), so it always matches the drawn seals. */
+:root { --seal-band: 37vh; }
 .hud { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
-.hud-left { position: absolute; top: 8px; left: 10px; color: #9aa08f; font-size: 12px; }
-.hud-right { position: absolute; top: 8px; right: 10px; display: flex; flex-direction: column;
-  gap: 8px; align-items: flex-end; pointer-events: auto; }
-#room-line { color: #9aa08f; font-size: 12px; }
-#pair-ui { background: var(--panel); border: 1px solid var(--line); padding: 10px; text-align: center; }
+.hud[hidden] { display: none; }
+.hud-panel { position: absolute; top: 1vh; left: calc(var(--seal-band) + 2vh); right: calc(var(--seal-band) + 2vh);
+  max-height: calc(var(--seal-band) - 2vh); overflow: auto; pointer-events: auto;
+  display: flex; gap: 12px; align-items: flex-start; justify-content: center; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--line); padding: 8px; }
+.hud-panel[hidden] { display: none; }
+.hud-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#room-line, #fps, #aim-status { color: #9aa08f; font-size: 12px; }
+#pair-ui { text-align: center; }
 #pair-ui[hidden] { display: none; }
-#room-code { font-size: 26px; letter-spacing: 0.3em; color: var(--lantern); }
+#room-code { font-size: 22px; letter-spacing: 0.3em; color: var(--lantern); }
 #pair-status { font-size: 11px; color: #9aa08f; }
-.qr { background: #fff; padding: 6px; display: inline-block; margin: 6px 0; }
-.qr img, .qr canvas { display: block; }
-#controls { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
-#controls button { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+.qr { background: #fff; padding: 6px; display: inline-block; margin: 0 0 4px; }
+.qr img, .qr canvas { display: block; width: min(14vh, 120px); height: auto; image-rendering: pixelated; }
+#controls, #trial-blocks, .hud-options { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+#controls button, #trial-blocks button { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
   padding: 6px 10px; cursor: pointer; font-size: 13px; }
-#controls button:hover { border-color: var(--lantern); color: var(--lantern); }
-#trial-blocks { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-#trial-blocks[hidden] { display: none; }
+#controls button:hover, #trial-blocks button:hover { border-color: var(--lantern); color: var(--lantern); }
+#trial-blocks[hidden], #controls [hidden] { display: none; }
+.hud-options label { color: #9aa08f; font-size: 12px; }
 .slider-line { font-size: 12px; color: #9aa08f; display: flex; gap: 6px; align-items: center; }
 .slider-line input { width: 140px; }
 #audio-hint { font-size: 11px; color: #9aa08f; }
 
 /* ---- gun (phone) ---- */
 body.gun { user-select: none; -webkit-user-select: none; touch-action: none; }
-.gun-screen { position: fixed; inset: 0; display: grid; place-items: end center;
-  background: linear-gradient(#0a0a0d, #050507 60%); }
+/* Full-screen backdrop that only positions the trigger: it must NOT swallow taps meant for
+   the controls above it, so only the trigger itself receives pointer events. */
+.gun-screen { position: fixed; inset: 0; z-index: 0; display: grid; place-items: end center;
+  background: linear-gradient(#0a0a0d, #050507 60%); pointer-events: none; }
+.gun-screen #trigger { pointer-events: auto; }
+.gun-top { z-index: 10; pointer-events: none; }
+.gun-actions { z-index: 20; }
+#debug { z-index: 30; }
 .gun-top { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 14px 10px; }
 .gun-title { letter-spacing: 0.4em; color: var(--ink); font-size: 14px; margin: 0 0 4px; }
 .tracking-glow { width: 64px; height: 6px; margin: 8px auto 0; border-radius: 3px;
@@ -73,10 +87,24 @@ body.gun { user-select: none; -webkit-user-select: none; touch-action: none; }
 .gun-actions button { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
   padding: 10px 16px; font-size: 15px; }
 .gun-actions button:hover { border-color: var(--lantern); }
-#debug { position: fixed; top: 0; left: 0; background: rgba(0,0,0,0.85); color: #9aa08f;
-  font-size: 11px; padding: 8px; line-height: 1.5; }
-#cam-preview { position: fixed; bottom: 8px; left: 8px; width: 120px; border: 1px solid var(--line);
-  opacity: 0.8; z-index: 40; }
+/* Debug overlay: read-only, never intercepts taps; sits bottom-left above the trigger,
+   clear of the button row and the centred phone view. */
+#debug { position: fixed; left: 4px; bottom: calc(42vh + 40px); max-width: 32vw; background: rgba(0,0,0,0.85);
+  color: #b4baa9; font-size: 11px; padding: 6px; line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; }
+#debug[hidden] { display: none; }
+/* Masked phone view: opaque black background; only same-frame screen-quad pixels drawn. */
+.phone-view-wrap { position: fixed; bottom: calc(42vh + 40px); left: 50%; transform: translateX(-50%);
+  width: 34vw; max-width: 200px; aspect-ratio: 9 / 16; background: #000; border: 1px solid var(--line);
+  z-index: 40; }
+.phone-view-wrap[hidden] { display: none; }
+.phone-view { width: 100%; height: 100%; display: block; background: #000; image-rendering: pixelated; }
+.phone-view-lost { position: absolute; inset: 0; display: grid; place-items: center;
+  color: #e05a62; font-size: 13px; letter-spacing: 0.2em; background: #000; }
+.phone-view-lost[hidden] { display: none; }
+.cam-select { color: var(--ink); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.cam-select select { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  padding: 8px; max-width: 46vw; font-size: 14px; }
+.gun-actions button[aria-pressed="true"] { border-color: var(--lantern); color: var(--lantern); }
 .gun-msg { color: var(--ink); max-width: 30rem; text-align: center; line-height: 1.6; }
 .gun-msg strong { color: var(--danger); }
 

@@ -51,7 +51,12 @@ test('P7c: payload with impossible fields is rejected', () => {
   assert.equal(validatePayload({ type: 'aim', t: 1, x: 0.5, y: 0.5, seq: -1 }, 'gun->host'), null);
   assert.equal(validatePayload({ type: 'aim', t: 1, x: 0.5, y: 0.5, seq: 3, markers: 9 }, 'gun->host').markers, 0);
   assert.equal(validatePayload({ type: 'seals', seals: [] }, 'host->gun'), null);
-  assert.equal(validatePayload({ type: 'seals', seals: [{ id: 999, corners: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }] }] }, 'host->gun'), null);
+  // id 1023 is outside both dictionaries (ARUCO: 0..1022, MIP_36h12: 0..249)
+  assert.equal(validatePayload({ type: 'seals', seals: [{ id: 1023, corners: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }] }] }, 'host->gun'), null);
+  // dictionary field: only the two supported names
+  const s = { type: 'seals', seals: [{ id: 10, corners: [{ x: 0.1, y: 0.1 }, { x: 0.2, y: 0.1 }, { x: 0.2, y: 0.2 }, { x: 0.1, y: 0.2 }] }] };
+  assert.equal(validatePayload({ ...s, dict: 'ARUCO' }, 'host->gun').dict, 'ARUCO');
+  assert.equal(validatePayload({ ...s, dict: 'ARUCO_4X4_1000' }, 'host->gun'), null);
 });
 
 test('P7d: oversized raw strings never parse (size limit is enforced upstream)', () => {

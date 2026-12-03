@@ -60,8 +60,26 @@ processing-canvas centre, so no crop/rotation remapping leaks into the maths.
 | room idle | rooms cleanup | destroyed |
 
 ## Properties mapped to requirements
-P1→R29, P2→R30, P3→R31, P4→R32, P5→R33, P6→R34, P7→R35, P8→R36, P9→R37; each implemented as
-a fast-check property in /test and a numbered requirement above.
+P1→R29, P2→R30, P3→R31, P4→R32, P5→R33, P6→R34, P7→R35, P8→R36, P9→R37, P10→R48, P11→R49;
+each implemented as a fast-check property in /test and a numbered requirement above.
+
+## Step 2 measurements and decisions
+- Dictionaries in js-aruco2 2.0.0: ARUCO_MIP_36h12 and ARUCO (25-bit). No 4x4 dictionary.
+  Synthetic comparison (README table): MIP_36h12 >= ARUCO in every cell; 720p all-pose
+  45/48 vs 40/48. Default MIP_36h12, hamming <= 4; ARUCO hamming 0. Configurable via
+  `?dict=` on the host; the dictionary travels in the `seals` message to the gun worker.
+- Seals 22% of viewport height, quiet zone 25% of side (15% measured unreliable >= 1.25 m).
+- Acceptance policy lives in shared/seals.js (`acceptMarkers`) and is used verbatim by the
+  gun and the integration test; the worker returns raw detections with hamming.
+- Host HUD confined to the top band between the top seals (CSS band derived from
+  `sealExtentH()`), hidden for the duration of a trial block; Esc abandons a block.
+
+## Privacy mask (Step 2)
+`shared/privacy-mask.js` (pure): given the same-frame solution (screen-quad in camera
+pixels), the processing image and an inset (~2%), produce the masked view: only pixels
+inside the inset quad are kept, everything else opaque black, fixed centre crosshair.
+Invalid/null/non-convex quad → all black. The gun wires this to the "Phone view" toggle;
+the raw `<video>` element is never attached to the DOM. Nothing is uploaded.
 
 ## Trial mode design (R24–R28)
 Separate mode, fully visible targets, no darkness. Diameter 15% of viewport height in height
