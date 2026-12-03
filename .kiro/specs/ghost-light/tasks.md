@@ -69,7 +69,8 @@ Tick a task only after its check passes.
 - [x] T49 public/souls-render.js: procedural bodies, eyes, tails, particles, banish spiral (R77, R79)
 - [x] T50 Atmosphere: dust motes, portrait eyes, glint limiter (R80)
 - [x] T51 Perf: cached beam masks, pooled particles, frame work before/after (R81)
-- [x] T52 Verify: npm test, audit, e2e, screenshots, commit, push, Render live## Step 5 — difficulty, nights, progression, realism, performance (tick only after the check passes)
+- [x] T52 Verify: npm test, audit, e2e, screenshots, commit, push, Render live
+## Step 5 — difficulty, nights, progression, realism, performance (tick only after the check passes)
 - [x] T53 Steering + spec updated FIRST (product scope, structure, R82–R97)
 - [x] T54 shared/difficulty.js + shared/rng.js (seeded, daily seed) + tests (R82, R92)
 - [x] T55 shared/run.js: nights, quota, chain, scoring, dawn, Second Wick + tests (R84, R85, R87)
