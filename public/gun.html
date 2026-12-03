@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ghost Light — Gun</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="gun">
+  <div id="warning" class="overlay visible" role="dialog" aria-label="Warning">
+    <div class="gun-msg">
+      <h1>Ghost Light</h1>
+      <p><strong>Before you enter:</strong> this game uses your rear camera for aiming (the
+      image never leaves the phone), plays sound, and keeps the screen dark.</p>
+      <p id="secure-warning" hidden><strong>Camera needs HTTPS:</strong> this page is not in a
+      secure context. Open the HTTPS URL.</p>
+      <label><input type="checkbox" id="opt-mute"> Mute all audio</label>
+      <button id="begin" class="big-btn">Take the gun</button>
+    </div>
+  </div>
+
+  <div class="gun-top">
+    <p class="gun-title">GHOST LIGHT</p>
+    <div id="tracking-glow" class="tracking-glow"></div>
+    <div id="aim-lost" class="aim-lost"></div>
+    <div id="zero-line" class="zero-line"></div>
+    <div id="mode-line" class="mono" style="font-size:11px;color:#9aa08f"></div>
+  </div>
+
+  <div class="gun-actions">
+    <button id="btn-debug">Debug</button>
+    <button id="btn-rot">Rot: auto</button>
+    <button id="btn-res">Res: 720</button>
+    <button id="btn-hires">Cam: 1280</button>
+  </div>
+
+  <div id="debug" class="mono" hidden></div>
+  <canvas id="cam-preview" hidden></canvas>
+
+  <div class="gun-screen">
+    <button id="trigger" aria-label="Trigger">FIRE</button>
+  </div>
+
+  <script type="module" src="/gun.js"></script>
+</body>
+</html>

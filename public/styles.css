@@ -1,0 +1,87 @@
+/* Ghost Light — styles. Art direction: near-black base, warm lantern amber,
+   pale phosphor spirits, deep red only for danger. Readable contrast everywhere. */
+
+:root {
+  --black: #050507;
+  --ink: #cdd2c8;         /* pale phosphor tint for text */
+  --lantern: #e8a94b;     /* warm amber */
+  --spirit: #bfe6c1;      /* sickly pale phosphor */
+  --danger: #7a0e14;      /* deep red, danger only */
+  --panel: rgba(8, 9, 12, 0.88);
+  --line: #2a2d33;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--black); color: var(--ink);
+  font-family: Georgia, 'Times New Roman', serif; overflow: hidden; }
+
+.mono { font-family: Consolas, 'Courier New', monospace; }
+
+.scene { position: fixed; inset: 0; width: 100vw; height: 100vh; background: var(--black); }
+.seals { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 50; pointer-events: none; }
+
+.overlay { position: fixed; inset: 0; z-index: 100; display: none; place-items: center;
+  background: var(--black); text-align: center; }
+.overlay.visible { display: grid; }
+.overlay h1 { font-size: 2.4rem; letter-spacing: 0.35em; font-weight: 400; color: var(--ink); }
+.overlay p, .controls-list { max-width: 34rem; margin: 0 auto; line-height: 1.6; color: var(--ink); }
+.controls-list { list-style: none; padding: 0; display: grid; gap: 0.5rem; justify-items: start; margin-top: 1rem; }
+.big-btn { margin-top: 1.5rem; font-size: 1.15rem; padding: 0.7rem 2.2rem; background: transparent;
+  color: var(--lantern); border: 1px solid var(--lantern); cursor: pointer; letter-spacing: 0.15em; }
+.big-btn:hover { background: rgba(232, 169, 75, 0.12); }
+
+.hud { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.hud-left { position: absolute; top: 8px; left: 10px; color: #9aa08f; font-size: 12px; }
+.hud-right { position: absolute; top: 8px; right: 10px; display: flex; flex-direction: column;
+  gap: 8px; align-items: flex-end; pointer-events: auto; }
+#room-line { color: #9aa08f; font-size: 12px; }
+#pair-ui { background: var(--panel); border: 1px solid var(--line); padding: 10px; text-align: center; }
+#pair-ui[hidden] { display: none; }
+#room-code { font-size: 26px; letter-spacing: 0.3em; color: var(--lantern); }
+#pair-status { font-size: 11px; color: #9aa08f; }
+.qr { background: #fff; padding: 6px; display: inline-block; margin: 6px 0; }
+.qr img, .qr canvas { display: block; }
+#controls { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+#controls button { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  padding: 6px 10px; cursor: pointer; font-size: 13px; }
+#controls button:hover { border-color: var(--lantern); color: var(--lantern); }
+#trial-blocks { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+#trial-blocks[hidden] { display: none; }
+.slider-line { font-size: 12px; color: #9aa08f; display: flex; gap: 6px; align-items: center; }
+.slider-line input { width: 140px; }
+#audio-hint { font-size: 11px; color: #9aa08f; }
+
+/* ---- gun (phone) ---- */
+body.gun { user-select: none; -webkit-user-select: none; touch-action: none; }
+.gun-screen { position: fixed; inset: 0; display: grid; place-items: end center;
+  background: linear-gradient(#0a0a0d, #050507 60%); }
+.gun-top { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 14px 10px; }
+.gun-title { letter-spacing: 0.4em; color: var(--ink); font-size: 14px; margin: 0 0 4px; }
+.tracking-glow { width: 64px; height: 6px; margin: 8px auto 0; border-radius: 3px;
+  background: var(--line); transition: background 0.2s; }
+.tracking-glow.ok { background: var(--lantern); box-shadow: 0 0 12px var(--lantern); }
+.tracking-glow.lost { background: var(--danger); box-shadow: 0 0 12px var(--danger); }
+.aim-lost { color: var(--danger); font-size: 13px; letter-spacing: 0.2em; height: 18px; }
+.zero-line { color: var(--lantern); font-size: 12px; height: 18px; }
+#trigger { width: 88vw; max-width: 420px; height: 42vh; min-height: 200px; margin: 0 0 26px;
+  border-radius: 18px 18px 60px 60px / 18px 18px 40px 40px;
+  background: repeating-linear-gradient(45deg, #14151a, #14151a 10px, #101117 10px, #101117 20px);
+  border: 1px solid var(--line); color: #6c7168; font-size: 20px; letter-spacing: 0.35em; }
+#trigger:active { border-color: var(--lantern); }
+.gun-actions { position: fixed; top: 84px; left: 0; right: 0; display: flex; gap: 10px;
+  justify-content: center; flex-wrap: wrap; }
+.gun-actions button { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  padding: 10px 16px; font-size: 15px; }
+.gun-actions button:hover { border-color: var(--lantern); }
+#debug { position: fixed; top: 0; left: 0; background: rgba(0,0,0,0.85); color: #9aa08f;
+  font-size: 11px; padding: 8px; line-height: 1.5; }
+#cam-preview { position: fixed; bottom: 8px; left: 8px; width: 120px; border: 1px solid var(--line);
+  opacity: 0.8; z-index: 40; }
+.gun-msg { color: var(--ink); max-width: 30rem; text-align: center; line-height: 1.6; }
+.gun-msg strong { color: var(--danger); }
+
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--lantern); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

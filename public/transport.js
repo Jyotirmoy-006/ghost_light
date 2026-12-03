@@ -1,0 +1,216 @@
+// Ghost Light — transport. WebSocket relay + optional WebRTC DataChannel (P2P).
+// Signalling flows over the WebSocket. If P2P does not connect within 5 s, fall back to
+// relay automatically. ?transport=relay forces the fallback from the start.
+
+import { validatePayload } from '../shared/protocol.js';
+
+const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
+const P2P_TIMEOUT_MS = 5000;
+
+export class Transport {
+  constructor({ room, role, onMessage, onModeChange, log = () => {} }) {
+    this.room = room;
+    this.role = role; // 'host' | 'gun'
+    this.onMessage = onMessage || (() => {});
+    this.onModeChange = onModeChange || (() => {});
+    this.log = log;
+    this.mode = 'CONNECTING'; // 'CONNECTING' -> 'RELAY' | 'P2P'
+    this.rtt = null;
+    this.forceRelay = new URLSearchParams(location.search).get('transport') === 'relay';
+    this.ws = null;
+    this.pc = null;
+    this.dcCtrl = null;
+    this.dcAim = null;
+    this.lastSeq = 0;
+    this.closed = false;
+    this._pingTimer = null;
+  }
+
+  get otherDir() { return this.role === 'host' ? 'gun->host' : 'host->gun'; }
+  get myDir() { return this.role === 'host' ? 'host->gun' : 'gun->host'; }
+
+  wsUrl() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const p = new URLSearchParams({ room: this.room, role: this.role });
+    return `${proto}://${location.host}/ws?${p}`;
+  }
+
+  connect() {
+    this._openWs();
+    if (!this.forceRelay) this._startP2pTimer();
+  }
+
+  _openWs() {
+    const ws = new WebSocket(this.wsUrl());
+    this.ws = ws;
+    ws.onopen = () => {
+      this.log('ws open');
+      if (this.mode === 'CONNECTING') this._setMode('RELAY');
+      this._startPing();
+    };
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'joined' && !this.forceRelay) this._startP2P();
+      if (msg.type === 'relay') this._handleRelay(msg.payload);
+      if (msg.type === 'pong') this.rtt = performance.now() - msg.t;
+    };
+    ws.onclose = () => {
+      this._stopPing();
+      if (this.closed) return;
+      // automatic reconnect with backoff
+      const delay = Math.min(8000, 500 + Math.random() * 1000);
+      this.log(`ws closed, reconnecting in ${delay | 0}ms`);
+      setTimeout(() => { if (!this.closed) this._openWs(); }, delay);
+    };
+    ws.onerror = () => { /* close handler reconnects */ };
+  }
+
+  _setMode(m) {
+    if (this.mode === m) return;
+    this.mode = m;
+    this.onModeChange(m);
+  }
+
+  _startP2pTimer() {
+    setTimeout(() => {
+      if (this.mode !== 'P2P') this.log('P2P timeout, using relay');
+    }, P2P_TIMEOUT_MS);
+  }
+
+  _startPing() {
+    this._stopPing();
+    this._pingTimer = setInterval(() => {
+      const t = performance.now();
+      this._sendRaw({ type: 'ping', t }, 'ws');
+    }, 1000);
+  }
+  _stopPing() { if (this._pingTimer) clearInterval(this._pingTimer); this._pingTimer = null; }
+
+  // ---- WebRTC ----
+  _startP2P() {
+    if (this.pc) return;
+    try {
+      this.pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    } catch (e) {
+      this.log(`RTCPeerConnection unavailable: ${e}`);
+      return;
+    }
+    this.pc.onicecandidate = (e) => {
+      if (e.candidate) this._sendSignal({ kind: 'ice', candidate: e.candidate });
+    };
+    this.pc.onconnectionstatechange = () => {
+      if (this.pc && ['failed', 'disconnected', 'closed'].includes(this.pc.connectionState)) {
+        this._setMode('RELAY');
+        this._teardownP2P();
+      }
+    };
+    if (this.role === 'host') {
+      this.dcCtrl = this.pc.createDataChannel('ghostlight-ctrl');
+      this.dcAim = this.pc.createDataChannel('ghostlight-aim', { ordered: false, maxRetransmits: 0 });
+      this._wireChannels();
+      this.pc.createOffer()
+        .then((offer) => this.pc.setLocalDescription(offer))
+        .then(() => this._sendSignal({ kind: 'offer', sdp: this.pc.localDescription }))
+        .catch((e) => this.log(`offer failed: ${e}`));
+    }
+    // gun side: channels arrive via ondatachannel
+    this.pc.ondatachannel = (e) => {
+      if (e.channel.label === 'ghostlight-ctrl') { this.dcCtrl = e.channel; this._wireChannel(this.dcCtrl, 'ctrl'); }
+      if (e.channel.label === 'ghostlight-aim') { this.dcAim = e.channel; this._wireChannel(this.dcAim, 'aim'); }
+    };
+  }
+
+  _teardownP2P() {
+    for (const dc of [this.dcCtrl, this.dcAim]) { try { dc && dc.close(); } catch {} }
+    this.dcCtrl = this.dcAim = null;
+    try { this.pc && this.pc.close(); } catch {}
+    this.pc = null;
+  }
+
+  _wireChannels() {
+    this._wireChannel(this.dcCtrl, 'ctrl');
+    this._wireChannel(this.dcAim, 'aim');
+  }
+  _wireChannel(dc, kind) {
+    if (!dc) return;
+    dc.onopen = () => {
+      if (this.dcCtrl && this.dcCtrl.readyState === 'open' && this.dcAim && this.dcAim.readyState === 'open') {
+        this._setMode('P2P');
+      }
+    };
+    dc.onmessage = (ev) => this._handleRelay(JSON.parse(ev.data), true);
+  }
+
+  _sendSignal(data) {
+    this._sendRaw({ type: 'relay', payload: { type: 'rtc', data } }, 'ws');
+  }
+
+  _handleRelay(payload, fromP2P = false) {
+    const dir = fromP2P
+      ? (this.role === 'host' ? 'gun->host' : 'host->gun')
+      : (this.role === 'host' ? 'gun->host' : 'host->gun');
+    const valid = validatePayload(payload, dir);
+    if (!valid) return;
+    if (valid.type === 'rtc' && !fromP2P) { this._handleSignal(valid.data); return; }
+    if (valid.type === 'aim') {
+      // drop stale aim packets: only newer seq accepted
+      if (valid.seq <= this.lastSeq) return;
+      this.lastSeq = valid.seq;
+    }
+    this.onMessage(valid);
+  }
+
+  _handleSignal(data) {
+    if (!this.pc) {
+      if (data.kind !== 'offer') return;
+      this._startP2P(); // gun side lazily creates its PC on offer
+      if (!this.pc) return;
+    }
+    if (data.kind === 'offer' && this.role === 'gun') {
+      this.pc.setRemoteDescription(data.sdp)
+        .then(() => this.pc.createAnswer())
+        .then((answer) => this.pc.setLocalDescription(answer))
+        .then(() => this._sendSignal({ kind: 'answer', sdp: this.pc.localDescription }))
+        .catch((e) => this.log(`answer failed: ${e}`));
+    } else if (data.kind === 'answer' && this.role === 'host') {
+      this.pc.setRemoteDescription(data.sdp).catch((e) => this.log(`answer failed: ${e}`));
+    } else if (data.kind === 'ice') {
+      this.pc.addIceCandidate(data.candidate).catch(() => {});
+    }
+  }
+
+  // ---- sending ----
+  _sendRaw(obj, path) {
+    const data = JSON.stringify(obj);
+    if (path === 'p2p-ctrl' && this.dcCtrl && this.dcCtrl.readyState === 'open') {
+      this.dcCtrl.send(data); return true;
+    }
+    if (path === 'p2p-aim' && this.dcAim && this.dcAim.readyState === 'open') {
+      this.dcAim.send(data); return true;
+    }
+    if (this.ws && this.ws.readyState === 1) {
+      if (obj.type === 'ping') { this.ws.send(data); return true; }
+      this.ws.send(JSON.stringify({ type: 'relay', payload: obj }));
+      return true;
+    }
+    return false;
+  }
+
+  // payload: message object per protocol. unreliable=true may be dropped (aim stream).
+  send(payload, { unreliable = false } = {}) {
+    const valid = validatePayload(payload, this.myDir);
+    if (!valid) return false;
+    const path = unreliable
+      ? (this.dcAim && this.dcAim.readyState === 'open' ? 'p2p-aim' : 'ws')
+      : (this.dcCtrl && this.dcCtrl.readyState === 'open' ? 'p2p-ctrl' : 'ws');
+    return this._sendRaw(valid, path);
+  }
+
+  close() {
+    this.closed = true;
+    this._stopPing();
+    this._teardownP2P();
+    try { this.ws && this.ws.close(); } catch {}
+  }
+}

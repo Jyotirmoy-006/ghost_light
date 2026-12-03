@@ -1,0 +1,23 @@
+{
+  "name": "ghost-light",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ghost Light: phone-as-light-gun haunted room with lantern beam tracking. Kiroween 2026, Resurrection category.",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "js-aruco2": "2.0.0",
+    "qrcode-generator": "2.0.4",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  },
+  "license": "MIT"
+}

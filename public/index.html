@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghost Light — Host</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="host">
+  <div id="warning" class="overlay visible" role="dialog" aria-label="Warning">
+    <h1>Ghost Light</h1>
+    <p><strong>Before you enter:</strong> this experience is mostly darkness, uses sound, and
+    contains occasional light changes (never more than 3 flashes per second). Not recommended
+    for people with photosensitive epilepsy.</p>
+    <ul class="controls-list">
+      <li><label><input type="checkbox" id="opt-mute"> Mute all audio</label></li>
+      <li><label><input type="checkbox" id="opt-reduce"> Reduce effects (no grain, scanlines or flicker)</label></li>
+    </ul>
+    <button id="begin" class="big-btn">Enter the house</button>
+  </div>
+
+  <canvas id="scene" class="scene"></canvas>
+
+  <!-- Corner seals: ALWAYS the top layer, never covered. -->
+  <canvas id="seals" class="seals"></canvas>
+
+  <div id="hud" class="hud" hidden>
+    <div class="hud-left">
+      <div id="fps" class="mono"></div>
+      <div id="aim-status" class="mono"></div>
+    </div>
+    <div class="hud-right">
+      <div id="room-line"></div>
+      <div id="pair-ui">
+        <div id="qr" class="qr"></div>
+        <div id="room-code" class="mono big"></div>
+        <div id="pair-status" class="mono"></div>
+      </div>
+      <div id="controls">
+        <button id="btn-lantern">Lantern room</button>
+        <button id="btn-trial">Scored trial</button>
+        <button id="btn-zero">Zero aim</button>
+        <button id="btn-export" hidden>Export JSON</button>
+        <div id="trial-blocks" hidden>
+          <button data-block="front">Front (7)</button>
+          <button data-block="left">~30° Left (7)</button>
+          <button data-block="right">~30° Right (6)</button>
+          <button data-block="restart">Restart (10)</button>
+        </div>
+        <label class="slider-line">Seal brightness
+          <input type="range" id="seal-brightness" min="15" max="100" value="100">
+        </label>
+        <label><input type="checkbox" id="opt-mute2"> Mute</label>
+        <label><input type="checkbox" id="opt-reduce2"> Reduce effects</label>
+        <span id="audio-hint" class="mono"></span>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/host.js"></script>
+</body>
+</html>

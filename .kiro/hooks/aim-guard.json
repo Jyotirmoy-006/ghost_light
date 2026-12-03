@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "aim-guard",
+      "description": "Run all tests after the agent saves a .js/.mjs file",
+      "trigger": "PostFileSave",
+      "matcher": ".*\\.(js|mjs)$",
+      "action": { "type": "command", "command": "npm test" },
+      "timeout": 60,
+      "enabled": true
+    }
+  ]
+}

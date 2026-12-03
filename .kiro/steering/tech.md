@@ -1,0 +1,46 @@
+# Ghost Light — Tech Steering
+
+## Stack (fixed)
+- Node 20+, plain JavaScript ES modules. No framework, no build step, no TypeScript, no transpiler.
+- Runtime dependencies ONLY: ws, js-aruco2, qrcode-generator. Dev dependency: fast-check.
+  Pin exact versions; commit package-lock.json. No other dependencies without stopping and asking.
+- No OpenCV, no model downloads, no runtime CDN scripts. Everything served from the origin.
+- Tests: node:test via `npm test` (runs once, no watch). Property tests use fast-check; record
+  the seed on failure.
+- `npm start` runs the server on process.env.PORT or 3000.
+
+## Architecture rules
+- Pure, testable maths lives in `/shared` (homography, filter, aim-history, hit-test, protocol).
+  No DOM or Node APIs there. The browser loads these same modules unmodified.
+- `/server/rooms.js` is pure room logic (no socket library imports); `/server/index.js` wires
+  http + ws + static files + /health.
+- The phone processes every camera frame locally (Web Worker). No image ever leaves the phone;
+  only aim coordinates and events cross the network.
+- Transport: WebRTC DataChannel preferred (public STUN allowed), automatic fallback to WebSocket
+  relay if P2P does not connect within 5 seconds. `?transport=relay` forces the fallback.
+  Aim packets may be dropped when stale; shot events are reliable and processed once.
+- Message size limit, validation and basic rate limiting at the server. One host and one gun
+  per room; messages never cross rooms; rooms are cleaned up.
+- Camera access needs a secure context. Handle denied permission and non-HTTPS with clear
+  messages. Vibration is optional and feature-detected.
+- Mouse mode: the full laptop experience must also work with mouse aim and click, no phone.
+
+## Tracking pipeline (canonical)
+1. Laptop draws 4 corner-seal markers (ARUCO_MIP_36h12 via js-aruco2), ~18% of viewport height
+   each, white quiet zone, on the top layer. A brightness slider handles camera glare.
+2. Laptop sends the exact normalised screen coordinates of every marker corner, measured from
+   the real layout; resends on resize and fullscreen change.
+3. Phone (rear camera, portrait, ~1280x720 requested) detects markers in a Web Worker at a
+   configurable processing resolution; frames are dropped rather than queued.
+4. Homography camera→screen from all detected corners (least squares DLT), minimum 2 markers.
+   Degenerate/unreliable solutions return null → AIM LOST; never show a stale position as live
+   and never allow a hit while lost.
+5. Optional one-time zeroing stores an offset. Aim is smoothed with a One Euro filter.
+6. A shot uses the latest valid aim at or before (touch time − 80 ms); the sample is rejected if
+   older than 200 ms at lookup. The shot message carries the aim coordinates.
+7. Debug overlay (toggle): markers seen, tracking FPS, detection time, RTT, transport (P2P or
+   RELAY), AIM LOST count.
+
+## Error handling
+If a dependency is missing, unsuitable or its licence is incompatible: STOP and report.
+Do not fake results, weaken tests, or silently substitute a different design.
