@@ -8,7 +8,10 @@ const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 const P2P_TIMEOUT_MS = 5000;
 
 export class Transport {
-  constructor({ room, role, onMessage, onModeChange, log = () => {} }) {
+  // onJoinError(reason): the server refused the join (e.g. 'room-has-host'); the transport
+  // stops reconnecting so the caller can recover (the host takes a fresh room).
+  constructor({ room, role, onMessage, onModeChange, onJoinError, log = () => {} }) {
+    this.onJoinError = onJoinError || null;
     this.room = room;
     this.role = role; // 'host' | 'gun'
     this.onMessage = onMessage || (() => {});
@@ -54,6 +57,12 @@ export class Transport {
       if (msg.type === 'joined' && !this.forceRelay) this._startP2P();
       if (msg.type === 'relay') this._handleRelay(msg.payload);
       if (msg.type === 'pong') this.rtt = performance.now() - msg.t;
+      if (msg.type === 'error' && this.onJoinError) {
+        // refused join: do not retry the same room forever
+        this.closed = true;
+        this._stopPing();
+        this.onJoinError(String(msg.reason || 'error'));
+      }
     };
     ws.onclose = () => {
       this._stopPing();

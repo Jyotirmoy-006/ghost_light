@@ -1,3 +1,8 @@
+---
+inclusion: fileMatch
+fileMatchPattern: "shared/**"
+---
+
 # Ghost Light — Aiming Maths (inclusion: shared/**)
 
 ## Coordinate systems

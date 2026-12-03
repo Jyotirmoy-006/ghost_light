@@ -131,3 +131,59 @@ c) Two people, asked separately, both say the lantern responds immediately.
 
 Record phone model, browser, transport, tracking FPS and whether the gun phone is also the hotspot.
 The result is PENDING until the user supplies real exports. Do not lower these thresholds.
+
+## Step 3 — presentation, wards and lantern oil
+(Tracking maths, aim history, protocol and trial scoring are unchanged in this step.)
+
+### Design system
+- R54: The UI shall use the design tokens --void, --soot, --bone, --lantern, --phosphor,
+  --blood defined once as CSS variables; --blood shall be used only for danger (AIM LOST,
+  low oil, game over).
+- R55: Every text/background token pair used shall have contrast >= 4.5:1, verified by a
+  contrast function test; danger text shall be --bone on a --blood plate.
+- R56: Headings and body shall use IM Fell English (OFL 1.1) bundled from this origin as a
+  latin-subset woff2, with fallback Georgia, 'Palatino Linotype', serif; licence listed in
+  THIRD_PARTY_NOTICES.md; no CDN; debug text monospace.
+
+### Seals as wards
+- R57: While no gun is paired, the host shall not render the seals.
+- R58: When a gun pairs, the host shall render the seals within 300 ms (fade in, full
+  configured brightness) and keep them rendered on every screen while paired, above every
+  overlay, menu, vignette and grain, including while the menu is open.
+- R59: Each seal shall be framed as a low-contrast plaque outside the quiet zone; marker
+  pixels and quiet zone shall be unmodified; the 22% size and brightness slider stay.
+- R60: The synthetic detection integration test shall run with and without the plaque
+  rendered; the decorated result shall not be worse (seals detected, views solved, aim
+  error). If it is, the decoration shall be stripped back.
+- R61: No HUD element, menu, screen card or ghost shall intersect any seal quiet zone at
+  aspect ratios 16:9, 16:10, 4:3 and 21:9 (tested).
+
+### Screens
+- R62: Title screen: dim room, flickering candle, engraved "GHOST LIGHT", subtitle
+  "Point. Reveal. Banish.", buttons "Light the lantern" (audio unlock), "Calibrate" (opens
+  the existing scored trial, labelled as a calibration test) and "Settings".
+- R63: A safety notice (flashing light, loud sound, headphones advised, Mute and Reduce
+  effects toggles) shall be shown once per session before play.
+- R64: Pairing card "Bind your lantern" with the QR and the spaced room code; on pairing
+  "Lantern bound", the card collapses and the seals fade in; "Play with mouse instead".
+- R65: Play: dim room with ambient about 6% lightness (CIE L* about 6, i.e. mean relative
+  luminance about 0.0066 over the displayed frame; never a blank page: visible detail),
+  the beam reveals detail, and a faint ghost cue appears just outside the beam.
+- R66: HUD between the seals: lantern-oil bar (amber, blood-red below 20%), souls-banished
+  count, AIM LOST warning; along the top-centre and bottom-centre edges.
+- R67: Game over: "The lantern goes out", stats, "Light it again", "Menu".
+- R68: Ledger menu sliding from the top edge inside the centre column, away from the
+  seals: Seal brightness, Mute, Reduce effects, Debug overlay, Calibrate, Back to title.
+
+### Lantern oil (the only new mechanic)
+- R69: Oil shall stay within [0, 1]; it shall decrease monotonically while the beam is on
+  and increase monotonically while it is off; low oil shall narrow the beam; game over
+  shall occur only when oil reaches 0.
+
+### Effects and accessibility
+- R70: Grain (precomputed tile), faint scanlines, vignette and a heartbeat pulse that
+  quickens as ghosts near, all drawn under the seals, with cached static layers; at most 3
+  flashes per second; Reduce effects removes grain, pulse and flicker; prefers-reduced-
+  motion respected. Measured FPS shall be reported (or NOT MEASURED).
+- R71: Keyboard focus outlines, ARIA labels, selectable text, and Mute / Reduce effects
+  reachable from every screen.

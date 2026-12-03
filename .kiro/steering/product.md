@@ -1,3 +1,7 @@
+---
+inclusion: always
+---
+
 # Ghost Light — Product Steering
 
 ## What this is
@@ -14,10 +18,21 @@ lantern beam. Ghosts are visible only inside the beam.
 - The result of the 4-hour go/no-go is PENDING until the user supplies real exports from a real
   phone. Synthetic tests are not proof that real phones work. Never claim a real-phone result.
 
-## Current scope (this step)
-Foundations, the full tracking pipeline, a lantern test room and a scored accuracy trial.
-No levels, story, menus or extra enemies yet. The step must support a 4-hour go/no-go test, so
-tracking correctness and reliability come before content.
+## Scope history
+- Step 1: foundations, the full tracking pipeline, a lantern test room, a scored trial.
+- Step 2: dictionary comparison, 22% seals, tightened acceptance, privacy mask.
+- Step 3 (current): presentation and one mechanic. Title, safety notice, pairing card,
+  play, game over and a ledger menu; seals presented as wards (hidden in mouse mode,
+  framed plaques in phone mode); a dim room revealed by the beam; design tokens and a
+  bundled OFL font; cheap grain/scanline/vignette/pulse effects. The ONLY new mechanic
+  is lantern oil (drains while the beam is on, refills while off, low oil narrows the
+  beam, 0 oil = game over). Still no levels, story or extra enemy types.
+- Untouchable in Step 3: tracking maths, aim history, protocol, trial scoring. The
+  scored trial is presented as "Calibrate" (a calibration test), unchanged inside.
+
+## Concept
+The player is alone in a dead house with an oil lantern. The four corner seals are wards
+that keep ghosts out. Point. Reveal. Banish.
 
 ## Users
 Two people at a hackathon demo: one holds the phone (gun), one watches the laptop (host), or a

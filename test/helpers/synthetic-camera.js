@@ -96,13 +96,40 @@ function fillQuad(buf, imgW, imgH, quad, value) {
 // Per-pixel inverse projection (exact, no per-module rasterisation rounding).
 // sealDefs: [{ id, corners: 4x {x,y} screen-normalised TL,TR,BR,BL, quiet: fraction }]
 // Returns { data: Uint8ClampedArray (RGBA), width, height }.
+// decorations: optional [{x, y, w, h, rgb:[r,g,b]}] axis-aligned rects in screen-normalised
+// coords, painted in order BEFORE the seals (e.g. the plaque frames from shared/plaque.js).
 export function renderSealScene({ imgW = 720, imgH = 1280, screen, camera, sealDefs,
-  background = 30, white = 235, black = 20, blur = 0, noise = 0, rng = Math.random }) {
+  background = 30, white = 235, black = 20, blur = 0, noise = 0, rng = Math.random, decorations = [] }) {
   const buf = new Uint8ClampedArray(imgW * imgH * 4);
   for (let i = 0; i < buf.length; i += 4) {
     buf[i] = buf[i + 1] = buf[i + 2] = background; buf[i + 3] = 255;
   }
   const fx = (imgH / 2) / Math.tan(camera.fovY / 2), cx = imgW / 2, cy = imgH / 2;
+  // pixel -> screen-normalised point on the laptop plane (independent inverse projection)
+  const pixelToScreen = (px, py) => {
+    const X = (px + 0.5 - cx) / fx, Y = -(py + 0.5 - cy) / fx;
+    const dir = add(add(mul(camera.right, X), mul(camera.up, Y)), camera.f);
+    const t = -camera.pos.z / dir.z;
+    if (!(t > 0)) return null;
+    return screen.toNorm({ x: camera.pos.x + t * dir.x, y: camera.pos.y + t * dir.y, z: 0 });
+  };
+  for (const d of decorations) {
+    const corners = [[d.x, d.y], [d.x + d.w, d.y], [d.x + d.w, d.y + d.h], [d.x, d.y + d.h]]
+      .map(([x, y]) => camera.project(screen.toWorld(x, y), imgW, imgH));
+    if (corners.some((p) => !p)) continue;
+    const x0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.x)))),
+      x1 = Math.min(imgW - 1, Math.ceil(Math.max(...corners.map((p) => p.x)))),
+      y0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.y)))),
+      y1 = Math.min(imgH - 1, Math.ceil(Math.max(...corners.map((p) => p.y))));
+    for (let py = y0; py <= y1; py++) {
+      for (let px = x0; px <= x1; px++) {
+        const s = pixelToScreen(px, py);
+        if (!s || s.x < d.x || s.x > d.x + d.w || s.y < d.y || s.y > d.y + d.h) continue;
+        const i = (py * imgW + px) * 4;
+        buf[i] = d.rgb[0]; buf[i + 1] = d.rgb[1]; buf[i + 2] = d.rgb[2]; buf[i + 3] = 255;
+      }
+    }
+  }
   for (const seal of sealDefs) {
     const c = seal.corners.map((p) => screen.toWorld(p.x, p.y));
     const w3 = sub(c[1], c[0]);

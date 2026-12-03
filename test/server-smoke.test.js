@@ -11,6 +11,8 @@ import WebSocket from 'ws';
 const PORT = 3457;
 const BASE = `http://127.0.0.1:${PORT}`;
 const WSB = `ws://127.0.0.1:${PORT}`;
+// generous: the suite runs CPU-heavy synthetic-camera tests in parallel; this is a wait, not a latency claim
+const STEP_TIMEOUT_MS = 20000;
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -33,17 +35,17 @@ function client(url) {
     queue,
     open: (step) => new Promise((res, rej) => {
       if (ws.readyState === 1) return res();
-      const t = setTimeout(() => rej(new Error(`timeout: ${step}`)), 5000);
+      const t = setTimeout(() => rej(new Error(`timeout: ${step}`)), STEP_TIMEOUT_MS);
       ws.once('open', () => { clearTimeout(t); res(); });
     }),
     next: (step) => new Promise((res, rej) => {
       if (queue.length) return res(queue.shift());
-      const t = setTimeout(() => rej(new Error(`timeout: ${step}`)), 5000);
+      const t = setTimeout(() => rej(new Error(`timeout: ${step}`)), STEP_TIMEOUT_MS);
       waiters.push((m) => { clearTimeout(t); res(m); });
     }),
     closed: (step) => new Promise((res, rej) => {
       if (closed) return res();
-      const t = setTimeout(() => rej(new Error(`timeout: ${step}`)), 5000);
+      const t = setTimeout(() => rej(new Error(`timeout: ${step}`)), STEP_TIMEOUT_MS);
       closeWaiters.push(() => { clearTimeout(t); res(); });
     }),
     send: (o) => ws.send(typeof o === 'string' ? o : JSON.stringify(o)),

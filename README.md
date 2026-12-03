@@ -1,9 +1,10 @@
 # Ghost Light
 
-A browser-based light-gun experience for Kiroween 2026 (Resurrection category). A phone is the
-gun; a laptop shows a haunted room that is almost black. The phone's rear camera tracks four
-ArUco "corner seals" on the laptop screen and aims a lantern beam. Ghosts are visible only
-inside the beam.
+A browser-based light-gun experience for Kiroween 2026 (Resurrection category). You are
+alone in a dead house with an oil lantern. A phone is the lantern; the laptop shows the dim
+parlour. The phone's rear camera tracks four ArUco "corner seals" on the laptop screen, the
+wards that keep the ghosts out, and aims the beam. Ghosts are seen only inside the beam.
+Point. Reveal. Banish.
 
 **Tracking method:** phone-camera tracking with ArUco markers. This is NOT the original CRT
 light-gun sensing method (no photodiode/CRT flash detection) and never claims to be.
@@ -29,29 +30,54 @@ Open `http://localhost:3000` on the laptop (host) and `http://localhost:3000/gun
 on the phone (or scan the on-screen QR code). Camera access requires a secure context:
 use HTTPS (see deployment below) or `localhost`.
 
-## How to play (go/no-go session)
+## How to play
 
-1. Laptop: open the deployed HTTPS URL, click **Enter the house**, note the room code + QR.
-2. Phone: scan the QR (opens `/gun?room=CODE`), allow the camera, tap **Take the gun**.
-3. Stand about 1 metre from the laptop. Keep the phone upright (portrait), pointed at the
-   screen. Use **Zero aim** (laptop button, then aim at the centre ring and tap the trigger)
-   if the beam is offset.
-4. Run the **Scored trial** blocks (front 7 / ~30° left 7 / ~30° right 6 / restart 10),
-   then **Export JSON** and save the file into `/evidence`.
+1. Laptop: open the HTTPS URL. On the title screen choose **Light the lantern**
+   (this also unlocks audio). A safety notice appears once per session.
+2. The pairing card, **Bind your lantern**, shows a QR code and the room code. Phone: scan
+   it (opens `/gun?room=CODE`), allow the camera, tap **Take the gun**. The card says
+   **Lantern bound**, collapses, and the four wards fade in. (Or **Play with mouse instead**.)
+3. Sweep the beam. Ghosts show only in the light, with a faint cue just outside it; whispers
+   are panned toward them and the heartbeat quickens as they near. Pull the trigger
+   (phone) or click (mouse) on a ghost to banish it.
+4. **Lantern oil** drains slowly while the beam is lit and refills slowly while it is out
+   (phone: point away; mouse: hold Space or the right button to shutter). Below 20% the bar
+   turns red and the beam narrows. At 0: "The lantern goes out" → **Light it again** / **Menu**.
 
-### Modes
-- **Lantern room**: the haunted-room experience (darkness, ghost, whispers, heartbeat).
-- **Scored trial**: fully visible circular targets (15% of viewport height), no aim assist,
-  every trigger pull counts (AIM LOST = miss).
-- **Mouse mode**: the full laptop experience works with mouse aim and click, no phone.
+### Wards (the corner seals)
+- **Mouse mode:** the wards are not drawn at all (a mouse needs no tracking).
+- **Phone paired:** the wards fade in within 300 ms (measured 255 ms in Chrome) and stay on
+  every screen, above every menu and effect, framed as dark wooden plaques. The plaque sits
+  outside the white quiet zone and was shown by the synthetic detection test not to change
+  detection (see Testing). Dim them with **Seal brightness** in the ledger if the phone sees glare.
+
+### Screens, keys and accessibility
+- Title, safety notice, pairing card, play, game over, and the **ledger** (menu, slides down
+  from the top): seal brightness, Mute, Reduce effects, Debug overlay, Zero aim, Calibrate,
+  Back to title.
+- On every screen: **Mute (M)**, **Reduce effects (R)**, **Menu (Esc)**. Reduce effects
+  removes grain, scanlines, the heartbeat pulse and flicker; it is on by default if the
+  system asks for reduced motion. No more than 3 flashes per second (there are none).
+- Ambient: the room is calibrated to about 6% *lightness* (CIE L* ≈ 6, relative luminance
+  ≈ 0.0066 on the displayed frame). For a brighter room add `?ambient=0.02` (or `0.06`) to
+  the laptop URL.
+
+### Calibrate (go/no-go session)
+**Calibrate** opens the scored trial unchanged: fully visible circular targets (15% of
+viewport height), no aim assist, every trigger pull counts (AIM LOST = miss). Blocks: front
+7 / ~30° left 7 / ~30° right 6 / restart 10. Zero first if the beam is offset (ledger →
+**Zero aim**, aim at the centre ring, tap the trigger), then **Export JSON** and save the
+file into `/evidence`.
 - Transport: WebRTC DataChannel preferred, automatic WebSocket-relay fallback after 5 s.
   `?transport=relay` forces the fallback (visible in the phone's debug overlay).
 - Debug overlay (phone, **Debug** button): markers seen, tracking FPS, detection time,
   round-trip time, transport (P2P/RELAY), AIM LOST count, actual camera resolution,
   processing width, active dictionary, zero state.
-- Laptop HUD: sits between the two top seals and never covers a seal. It hides itself while
-  a trial block runs (so nothing covers a target); **Esc** abandons a running block (shots
-  already fired stay in the export); **H** hides/shows the panel in the lantern room.
+- Laptop layout: every HUD box, card and the ledger sit in the centre column or the bands
+  between the seals and never touch a quiet zone (tested at 16:9, 16:10, 4:3, 21:9 and in
+  Chrome). During a calibration block the panel and the Mute/Reduce/Menu bar hide so
+  nothing covers a target (keys still work); **Esc** abandons a running block (shots
+  already fired stay in the export).
 
 ### Phone controls (Nothing Phone (3a), Android Chrome — target device)
 - **HD OFF/ON**: default capture 1280x720; HD requests 1920x1080 (processed 1080 px wide).
@@ -137,7 +163,7 @@ with ~60° vertical field of view (not measured on the Nothing Phone (3a)).
    about one minute to spin back up (Render shows a loading page). Open the laptop page a
    minute before the session. The filesystem is ephemeral (no effect here: exports are
    saved on the laptop).
-5. **Run it.** Laptop: open the HTTPS URL, **Enter the house**. Phone: scan the QR (HTTPS is
+5. **Run it.** Laptop: open the HTTPS URL, **Light the lantern**. Phone: scan the QR (HTTPS is
    required for the camera), **Take the gun**, allow the camera. Zero once, then run the
    trial blocks and export the JSON into `/evidence`.
 6. For the trial over the 5G hotspot: record whether the gun phone is also the hotspot,
@@ -150,6 +176,8 @@ test (real js-aruco2 detector + real solver + production acceptance policy), and
 smoke test. `npm run e2e` drives a locally installed Chrome over the DevTools protocol (no
 extra dependency) through both pages: mouse mode, a trial block with JSON export, and the
 gun page with Chrome's fake camera (fail-closed phone view, no `<video>` in the page).
+`node test/helpers/decoration-report.js` prints detection with and without the plaques;
+`node test/helpers/ambient-shots.js` renders the ambient comparison into `evidence/screens/`.
 Headless Chrome is not a phone. Synthetic and headless results are NOT proof that real
 phones work. Evidence from real sessions (user-saved trial exports) belongs
 in `/evidence`; nothing there is generated or edited.

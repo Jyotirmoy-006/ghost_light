@@ -116,7 +116,8 @@ function zeroHint() { return state.zeroInvalidated ? 'Camera changed: re-zero (l
 function flashResult(hit) {
   const el = $('aim-lost');
   el.textContent = hit ? 'HIT' : 'MISS';
-  el.style.color = hit ? '#e8a94b' : '#c8323c';
+  el.classList.toggle('hit', hit);       // lantern amber on dark
+  el.classList.toggle('danger', !hit);   // bone on a blood plate (contrast >= 4.5:1)
   setTimeout(() => { if (state.aimLive) el.textContent = ''; }, 700);
 }
 
@@ -323,8 +324,10 @@ function updateTrackingGlow() {
   const glow = $('tracking-glow');
   glow.classList.toggle('ok', state.aimLive);
   glow.classList.toggle('lost', !state.aimLive);
-  $('aim-lost').textContent = state.aimLive ? '' : 'AIM LOST';
-  $('aim-lost').style.color = '#c8323c';
+  const lostEl = $('aim-lost');
+  lostEl.textContent = state.aimLive ? '' : 'AIM LOST';
+  lostEl.classList.remove('hit');
+  lostEl.classList.toggle('danger', !state.aimLive);
 }
 
 // ---- trigger ----

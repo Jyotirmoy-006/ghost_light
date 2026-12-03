@@ -3,65 +3,126 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ghost Light — Host</title>
+<title>Ghost Light</title>
 <link rel="icon" href="data:,">
+<link rel="preload" href="/fonts/im-fell-english-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
 </head>
-<body class="host">
-  <div id="warning" class="overlay visible" role="dialog" aria-label="Warning">
-    <h1>Ghost Light</h1>
-    <p><strong>Before you enter:</strong> this experience is mostly darkness, uses sound, and
-    contains occasional light changes (never more than 3 flashes per second). Not recommended
-    for people with photosensitive epilepsy.</p>
-    <ul class="controls-list">
-      <li><label><input type="checkbox" id="opt-mute"> Mute all audio</label></li>
-      <li><label><input type="checkbox" id="opt-reduce"> Reduce effects (no grain, scanlines or flicker)</label></li>
-    </ul>
-    <button id="begin" class="big-btn">Enter the house</button>
-  </div>
+<body class="host" data-screen="title">
+  <!-- Layer 1: the room, beam, ghost and effects (all under the seals). -->
+  <canvas id="scene" class="scene" aria-hidden="true"></canvas>
 
-  <canvas id="scene" class="scene"></canvas>
+  <!-- Layer 2: screens. Every card is placed inside the centre column (shared/ui-layout.js). -->
+  <main id="screens">
+    <section id="screen-title" class="screen card" aria-labelledby="title-h" hidden>
+      <canvas id="candle" class="candle" width="120" height="160" aria-hidden="true"></canvas>
+      <h1 id="title-h" class="engraved">Ghost Light</h1>
+      <p class="subtitle">Point. Reveal. Banish.</p>
+      <div class="stack">
+        <button id="btn-light" class="btn primary">Light the lantern</button>
+        <button id="btn-calibrate" class="btn">Calibrate</button>
+        <button id="btn-settings" class="btn">Settings</button>
+      </div>
+      <p class="small">A phone becomes your lantern. It aims by watching the four wards in the
+      corners of this screen through its camera. No camera image ever leaves the phone.</p>
+    </section>
 
-  <!-- Corner seals: ALWAYS the top layer during play; no play-time UI is above them. -->
-  <canvas id="seals" class="seals"></canvas>
+    <section id="screen-notice" class="screen card" role="dialog" aria-modal="true" aria-labelledby="notice-h" hidden>
+      <h2 id="notice-h">Before you enter</h2>
+      <ul class="notice-list">
+        <li>This house is dark, with flickering light (never more than three flashes a second).</li>
+        <li>It has sudden, loud sounds.</li>
+        <li>Headphones are advised: the whispers tell you where the dead are.</li>
+      </ul>
+      <div class="toggles">
+        <label><input type="checkbox" id="notice-mute"> Mute all sound</label>
+        <label><input type="checkbox" id="notice-reduce"> Reduce effects (no grain, pulse or flicker)</label>
+      </div>
+      <button id="btn-notice-ok" class="btn primary">I understand</button>
+    </section>
 
-  <!-- HUD lives in the top band BETWEEN the two top seals (never over a seal), and is
-       hidden entirely while a trial block runs so it can never cover or eat a target. -->
+    <section id="screen-pairing" class="screen card parchment" aria-labelledby="pair-h" hidden>
+      <h2 id="pair-h">Bind your lantern</h2>
+      <p class="parchment-text" id="pair-instr">Open your phone's camera and scan this sigil.</p>
+      <div id="qr" class="qr" role="img" aria-label="QR code linking your phone to this room"></div>
+      <p class="room-code" aria-label="Room code"><span id="room-code" class="num">······</span></p>
+      <p id="pair-status" class="parchment-text small" role="status" aria-live="polite">Waiting for a lantern…</p>
+      <button id="btn-mouse" class="btn ink">Play with mouse instead</button>
+    </section>
+
+    <section id="screen-gameover" class="screen card" aria-labelledby="over-h" hidden>
+      <h2 id="over-h" class="danger-plate">The lantern goes out</h2>
+      <dl class="stats">
+        <dt>Souls banished</dt><dd id="stat-souls" class="num">0</dd>
+        <dt>Time in the light</dt><dd id="stat-time" class="num">0 s</dd>
+        <dt>Shots fired</dt><dd id="stat-shots" class="num">0</dd>
+      </dl>
+      <div class="stack">
+        <button id="btn-again" class="btn primary">Light it again</button>
+        <button id="btn-over-menu" class="btn">Menu</button>
+      </div>
+    </section>
+
+    <!-- Calibration test: the existing scored trial, unchanged inside. -->
+    <section id="screen-calibrate" class="screen calib-panel" aria-labelledby="calib-h" hidden>
+      <h2 id="calib-h">Calibration test</h2>
+      <p class="small" id="room-line" role="status" aria-live="polite">Pick a block. Every pull counts.</p>
+      <div id="trial-blocks" class="row">
+        <button class="btn" data-block="front">Front (7)</button>
+        <button class="btn" data-block="left">~30° Left (7)</button>
+        <button class="btn" data-block="right">~30° Right (6)</button>
+        <button class="btn" data-block="restart">Restart (10)</button>
+      </div>
+      <div class="row">
+        <button id="btn-zero" class="btn">Zero aim</button>
+        <button id="btn-export" class="btn primary" hidden>Export JSON</button>
+        <button id="btn-calib-back" class="btn">Back to title</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- HUD (play only): top-centre oil + souls, bottom-centre AIM LOST. Between the seals. -->
   <div id="hud" class="hud" hidden>
-    <div id="hud-panel" class="hud-panel">
-      <div id="pair-ui">
-        <div id="qr" class="qr"></div>
-        <div id="room-code" class="mono big"></div>
-        <div id="pair-status" class="mono"></div>
+    <div id="hud-top" class="hud-top">
+      <span class="hud-label" id="oil-label">Oil</span>
+      <div id="oil-bar" class="oil-bar" role="meter" aria-labelledby="oil-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+        <div id="oil-fill" class="oil-fill"></div>
       </div>
-      <div class="hud-col">
-        <div id="room-line"></div>
-        <div id="fps" class="mono"></div>
-        <div id="aim-status" class="mono"></div>
-        <div id="controls">
-          <button id="btn-lantern">Lantern room</button>
-          <button id="btn-trial">Scored trial</button>
-          <button id="btn-zero">Zero aim</button>
-          <button id="btn-export" hidden>Export JSON</button>
-          <button id="btn-hide-panel" title="Hide this panel (press H to toggle)">Hide panel (H)</button>
-        </div>
-        <div id="trial-blocks" hidden>
-          <button data-block="front">Front (7)</button>
-          <button data-block="left">~30° Left (7)</button>
-          <button data-block="right">~30° Right (6)</button>
-          <button data-block="restart">Restart (10)</button>
-        </div>
-        <div class="hud-options">
-          <label class="slider-line">Seal brightness
-            <input type="range" id="seal-brightness" min="15" max="100" value="100">
-          </label>
-          <label><input type="checkbox" id="opt-mute2"> Mute</label>
-          <label><input type="checkbox" id="opt-reduce2"> Reduce effects</label>
-        </div>
-        <span id="audio-hint" class="mono"></span>
-      </div>
+      <span class="souls" role="status" aria-live="polite">Souls banished: <span id="souls" class="num">0</span></span>
     </div>
+    <div id="aim-lost" class="aim-lost danger-plate" role="alert" hidden>AIM LOST</div>
   </div>
+
+  <!-- Mute / Reduce effects / Menu: reachable from every screen (also keys M, R, Esc). -->
+  <nav id="a11y-bar" class="a11y-bar" aria-label="Sound, effects and menu">
+    <button id="btn-mute" class="chip" aria-pressed="false">Mute (M)</button>
+    <button id="btn-reduce" class="chip" aria-pressed="false">Reduce effects (R)</button>
+    <button id="btn-menu" class="chip" aria-expanded="false" aria-controls="ledger">Menu (Esc)</button>
+  </nav>
+
+  <!-- Ledger menu: slides down from the top edge inside the centre column. -->
+  <aside id="ledger" class="ledger" aria-label="Ledger menu" hidden>
+    <h2>The ledger</h2>
+    <label class="ledger-row">Seal brightness
+      <input type="range" id="seal-brightness" min="15" max="100" value="100" aria-describedby="seal-help">
+    </label>
+    <p id="seal-help" class="small">Dim the wards if your phone sees glare.</p>
+    <label class="ledger-row"><input type="checkbox" id="ledger-mute"> Mute</label>
+    <label class="ledger-row"><input type="checkbox" id="ledger-reduce"> Reduce effects</label>
+    <label class="ledger-row"><input type="checkbox" id="ledger-debug"> Debug overlay</label>
+    <div class="stack">
+      <button id="btn-ledger-zero" class="btn">Zero aim</button>
+      <button id="btn-ledger-calibrate" class="btn">Calibrate</button>
+      <button id="btn-ledger-title" class="btn">Back to title</button>
+      <button id="btn-ledger-close" class="btn primary">Close</button>
+    </div>
+  </aside>
+
+  <pre id="debug" class="debug mono" hidden></pre>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Layer 3 (top): the wards. Rendered ONLY while a gun is paired. -->
+  <canvas id="seals" class="seals" aria-hidden="true"></canvas>
 
   <script type="module" src="/host.js"></script>
 </body>

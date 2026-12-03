@@ -46,3 +46,15 @@ Tick a task only after its check passes.
 - [x] T31 Browser end-to-end incl. mouse mode — RAN: 31/31 checks, real headless Chrome via DevTools protocol (no Playwright dependency)
 
 - [x] T32 Fixes found by the browser check (R51–R53): HUD over a seal and over the right-edge target; full-screen trigger layer blocking every phone control; debug overlay blocking buttons; /gun route 404; seals only sent before the gun joined; right-hand seals drawn mid-screen (step-1 layout bug)
+
+## Step 3 — presentation, wards and lantern oil (tick only after the check passes)
+- [x] T33 Steering (horror-design, product, structure, front matter) + spec updated FIRST — steering front matter added (fileMatch now real), horror-design/product/structure + spec updated before code
+- [x] T34 Design tokens + IM Fell English vendored (OFL) + THIRD_PARTY_NOTICES (R54, R56) — tokens in styles.css; IM Fell English woff2 vendored (OFL, hash in notices); loads in Chrome
+- [x] T35 shared/contrast.js + test over every text token pair (R55) — all 8 text pairs >= 4.5:1 (min bone on blood 5.93)
+- [x] T36 shared/seal-visibility.js + tests: hidden w/o gun, visible <= 300 ms, visible with menu open (R57, R58) — unit + property tests pass; Chrome: visible +8 ms, full +255 ms, rendered with menu open
+- [x] T37 shared/plaque.js + host drawing + synthetic test before/after decoration (R59, R60) — before/after identical (24/24 solved, seals 3.96/4.00); quiet-zone pixels unchanged; nothing stripped
+- [x] T38 shared/ui-layout.js + layout test at 16:9, 16:10, 4:3, 21:9 incl. ghost bounds (R61) — all rects clear at 4 aspects; ghost clamp property; Chrome: 0 overlaps on every screen
+- [x] T39 shared/oil.js + property tests (R69) — range, monotonic, latch, beam narrowing: property tests pass
+- [x] T40 public/room.js (dim room, beam reveal, ghost cue) + effects.js (R65, R70) — ambient calibrated to L* 6 (displayed frame 0.0115 incl. grain); frame work 0.65 ms on RTX 3050 (headless)
+- [x] T41 Screens: title, notice, pairing, play HUD, game over, ledger (R62–R68, R71) — Chrome e2e 37/37: all screens, ledger, a11y bar, keys, calibrate export
+- [x] T42 Verify: npm test, audit, start, /health / /gun; screenshots to evidence/screens; FPS measured or NOT MEASURED; commit — npm test 61/61, audit 0, /health / /gun 200; screenshots in evidence/screens; commit

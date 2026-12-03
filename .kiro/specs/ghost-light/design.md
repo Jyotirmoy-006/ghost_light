@@ -74,6 +74,48 @@ each implemented as a fast-check property in /test and a numbered requirement ab
 - Host HUD confined to the top band between the top seals (CSS band derived from
   `sealExtentH()`), hidden for the duration of a trial block; Esc abandons a block.
 
+## Step 3 — presentation, wards and oil
+
+### Layers (back to front)
+1. `#scene` canvas: cached dim room (ambient layer), beam reveal of the lit room layer,
+   ghost (clipped to the beam) and its faint cue, then effects (grain, scanlines, vignette,
+   heartbeat pulse) from cached tiles. Calibration targets are drawn here too.
+2. DOM screens (title, notice, pairing card, game over), HUD, ledger menu — z below seals.
+3. `#seals` canvas (top): plaques + quiet zones + markers, ONLY while a gun is paired.
+   Opacity from `shared/seal-visibility.js` (fade <= 300 ms). Nothing is ever above it
+   during play except nothing: the safety notice and title also sit below it.
+
+### Pairing signal (no protocol change)
+The gun already sends an `aim` message (live or x=-1 "lost") at least every 200 ms once its
+camera runs. The host treats the first valid gun message as "paired" and unpairs after
+15 s of silence. This uses existing messages only.
+
+### Pure modules (Node-testable)
+- `shared/seal-visibility.js`: `{paired, pairedAt, lastMsgAt}`; `onGunMessage(now)`,
+  `tick(now)`, `opacity(now)`, `shouldRender(state, now, ctx)` — independent of screen and
+  menu state by construction.
+- `shared/plaque.js`: rectangles (screen-normalised) + RGB for each seal's frame, outside
+  the quiet zone. The host canvas and the synthetic renderer both draw these.
+- `shared/oil.js`: `step(state, dt, beamOn)` clamps to [0,1], drains/refills at constant
+  rates, latches `gameOver` exactly at 0; `beamScale(level)` monotonic in level.
+- `shared/contrast.js`: WCAG 2.x relative luminance and contrast ratio.
+- `shared/ui-layout.js`: rectangles (height units) for the oil/souls bar, AIM LOST plate,
+  a11y bar, ledger, screen cards, and the ghost-safe region; all inside the centre column
+  or the top/bottom bands between seals; `intersectsSeal(rect, aspect)` used by tests and
+  by the ghost movement clamp.
+
+### Oil
+Drain 1/75 per second while the beam is on (75 s of continuous light), refill 1/40 per
+second while off. Beam radius scale 0.35 + 0.65 * smoothstep(0, 0.5, oil). Beam "on" =
+an aim is present and the lantern is not shuttered (mouse: hold Space or right button to
+shutter; phone: pointing away = AIM LOST = off). Game over latches at 0.
+
+### Ambient
+"About 6% luminance" is read perceptually: CIE L* = 6, mean relative luminance 0.0066 over
+the DISPLAYED frame (vignette + scanlines included; calibrated by bisection at resize).
+The linear reading (Y = 0.06) was implemented first; screenshots showed a lit parlour that
+contradicts the art direction, so it is kept only as the override ?ambient=0.06.
+
 ## Privacy mask (Step 2)
 `shared/privacy-mask.js` (pure): given the same-frame solution (screen-quad in camera
 pixels), the processing image and an inset (~2%), produce the masked view: only pixels

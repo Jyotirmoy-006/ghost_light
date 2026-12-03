@@ -81,12 +81,13 @@ export function acceptMarkers(markers, seals, maxHamming, dict) {
 }
 
 // Run one view. Returns null if the view cannot be rendered (seals outside the FOV).
-export function runCase({ dict, size, res, pose, cond, maxHamming, seed = 1, ids }) {
-  const seals = sealLayoutForScreen(screen, { size, dict, ids });
+export function runCase({ dict, size, res, pose, cond, maxHamming, seed = 1, ids, decorations = [], background, quietFrac }) {
+  const seals = sealLayoutForScreen(screen, { size, dict, ids, ...(quietFrac != null ? { quietFrac } : {}) });
   const camera = buildCamera(pose);
   const trueAim = camera.aimOn(screen);
   const shot = renderSealScene({
-    imgW: res.w, imgH: res.h, screen, camera, sealDefs: seals,
+    imgW: res.w, imgH: res.h, screen, camera, sealDefs: seals, decorations,
+    ...(background != null ? { background } : {}),
     blur: cond.blur, noise: cond.noise, rng: mulberry32(seed),
     ...(cond.white != null ? { white: cond.white } : {}),
     ...(cond.black != null ? { black: cond.black } : {}),

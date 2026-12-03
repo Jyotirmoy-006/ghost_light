@@ -1,11 +1,9 @@
-// Ghost Light — browser end-to-end check in REAL headless Chrome via the DevTools protocol.
-// No extra dependency: uses the `ws` package already in the stack. Not part of `npm test`
-// (needs a local Chrome). Run: node test/helpers/browser-e2e.js
-// Covers: both pages load with no console errors; host seals drawn on the top layer at 22%;
-// mouse mode end to end (aim -> lantern, click, scored trial block, JSON export);
-// gun page with Chrome's FAKE camera: real worker pipeline, AIM LOST, fail-closed black
-// phone view, no <video> in the DOM, debug shows resolution + dictionary.
-// Headless Chrome is NOT a phone; nothing here is a real-phone result.
+// Ghost Light — browser end-to-end check in REAL headless Chrome via the DevTools protocol
+// (no extra dependency: uses `ws`). Run: npm run e2e. Not part of `npm test`.
+// Viewport 1916x936. Screenshots go to evidence/screens/ (UI screenshots, NOT trial evidence).
+// A "synthetic gun" (a ws client sending ordinary aim messages through the real relay) is
+// used to pair the host; it exercises the host's pairing path but it is NOT a phone.
+// Headless Chrome is not a phone and not the target laptop; nothing here is a real-phone result.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,11 +12,13 @@ import path from 'node:path';
 import WebSocket from 'ws';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..', '..');
-const PORT = 3459, DEBUG_PORT = 9333;
+const PORT = 3459, DEBUG_PORT = 9333, VW = 1916, VH = 936;
 const BASE = `http://127.0.0.1:${PORT}`;
+const SHOTS = path.join(ROOT, 'evidence', 'screens');
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
+const report = {};
 function check(name, ok, detail = '') { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); }
 
 async function waitHttp(url, tries = 100) {
@@ -27,21 +27,21 @@ async function waitHttp(url, tries = 100) {
 }
 
 class Cdp {
-  constructor(wsUrl) { this.ws = new WebSocket(wsUrl, { perMessageDeflate: false }); this.id = 0; this.pending = new Map(); this.handlers = []; }
+  constructor(wsUrl) { this.ws = new WebSocket(wsUrl, { perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 }); this.id = 0; this.pending = new Map(); this.handlers = []; }
   async open() {
     await new Promise((res, rej) => { this.ws.once('open', res); this.ws.once('error', rej); });
     this.ws.on('message', (d) => {
       const m = JSON.parse(d.toString());
       if (m.id && this.pending.has(m.id)) {
         const { res, rej } = this.pending.get(m.id); this.pending.delete(m.id);
-        if (m.error) rej(new Error(`${m.error.message}`)); else res(m.result);
+        if (m.error) rej(new Error(m.error.message)); else res(m.result);
       } else if (m.method) for (const h of this.handlers) h(m);
     });
   }
   send(method, params = {}) {
     const id = ++this.id;
     this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((res, rej) => { this.pending.set(id, { res, rej }); setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); rej(new Error(`timeout ${method}`)); } }, 20000); });
+    return new Promise((res, rej) => { this.pending.set(id, { res, rej }); setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); rej(new Error(`timeout ${method}`)); } }, 30000); });
   }
   on(h) { this.handlers.push(h); }
   async eval(expr) {
@@ -49,21 +49,30 @@ class Cdp {
     if (r.exceptionDetails) throw new Error(`eval failed: ${r.exceptionDetails.text} ${r.exceptionDetails.exception?.description || ''}`);
     return r.result.value;
   }
-  async waitFor(expr, ms = 10000, step = 100) {
+  async waitFor(expr, ms = 10000, step = 50) {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) { try { const v = await this.eval(expr); if (v) return v; } catch {} await sleep(step); }
     return null;
   }
-  async click(x, y) {
+  async click(x, y, button = 'left') {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
   }
   async move(x, y) { await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); }
+  async key(key, code = key) {
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: key === 'Escape' ? 27 : key.toUpperCase().charCodeAt(0) });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: key === 'Escape' ? 27 : key.toUpperCase().charCodeAt(0) });
+  }
   async clickSelector(sel) {
     const r = await this.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width }; })()`);
     if (!r || !r.w) throw new Error(`not clickable: ${sel}`);
     await this.click(r.x, r.y);
+  }
+  async screenshot(file) {
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(SHOTS, file), Buffer.from(r.data, 'base64'));
   }
   close() { try { this.ws.close(); } catch {} }
 }
@@ -77,14 +86,55 @@ function collectErrors(cdp, label, sink) {
   });
 }
 
-async function newPage(browser) {
+async function newPage(browser, w, h, mobile = false) {
   const t = await browser.send('Target.createTarget', { url: 'about:blank' });
   const list = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`)).json();
-  const entry = list.find((e) => e.id === t.targetId);
-  const cdp = new Cdp(entry.webSocketDebuggerUrl);
+  const cdp = new Cdp(list.find((e) => e.id === t.targetId).webSocketDebuggerUrl);
   await cdp.open();
   await cdp.send('Runtime.enable'); await cdp.send('Log.enable'); await cdp.send('Page.enable');
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: mobile ? 2.6 : 1, mobile });
   return cdp;
+}
+
+// In-page state of the wards + geometric overlap of every visible UI box with the quiet zones.
+const SEAL_STATE = `(async () => {
+  const { quietZoneRects } = await import('/shared/ui-layout.js');
+  const W = innerWidth, H = innerHeight;
+  const c = document.getElementById('seals');
+  const op = Number(getComputedStyle(c).opacity);
+  const px = (x, y) => Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data);
+  const zones = quietZoneRects(W / H).map((q) => ({ x: q.x * H, y: q.y * H, w: q.w * H, h: q.h * H }));
+  const z0 = zones[0];
+  const qz = px(Math.round(z0.x + 3), Math.round(z0.y + 3)); // inside TL quiet zone
+  let nonEmpty = 0; const d = c.getContext('2d').getImageData(0, 0, W, H).data;
+  for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 0) nonEmpty++;
+  const boxes = [...document.querySelectorAll('#screens *, #hud *, #a11y-bar, #a11y-bar *, #ledger, #ledger *, #debug, #toast')]
+    .filter((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0 && !e.closest('[hidden]'); });
+  const hits = [];
+  for (const e of boxes) { const r = e.getBoundingClientRect();
+    for (const z of zones) if (r.left < z.x + z.w && r.right > z.x && r.top < z.y + z.h && r.bottom > z.y) hits.push((e.id || e.tagName.toLowerCase()) + '@' + Math.round(r.left) + ',' + Math.round(r.top)); }
+  let maxZ = 0; for (const e of document.querySelectorAll('body *')) { if (e.id === 'seals') continue; const z = parseInt(getComputedStyle(e).zIndex, 10); if (z > maxZ) maxZ = z; }
+  return { screen: document.body.dataset.screen, paired: document.body.dataset.paired, menu: document.body.dataset.menu || 'closed',
+    opacity: op, drawn: nonEmpty > 0, quietZonePixel: qz, sealsZ: Number(getComputedStyle(c).zIndex), maxOtherZ: maxZ, boxes: boxes.length, overlaps: hits };
+})()`;
+
+function sealSummary(s) {
+  const rendered = s.opacity > 0 && s.drawn;
+  return `${rendered ? 'RENDERED' : 'NOT RENDERED'} (opacity ${s.opacity}, canvas ${s.drawn ? 'drawn' : 'empty'}, TL quiet-zone px ${s.quietZonePixel.slice(0, 3)}, seals z ${s.sealsZ} > max other z ${s.maxOtherZ})`;
+}
+
+// Synthetic gun: joins the room over the real relay and sends ordinary aim messages.
+function syntheticGun(room) {
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?room=${room}&role=gun`);
+  let seq = 0, timer = null, aim = { x: 0.5, y: 0.5 };
+  ws.on('open', () => {
+    timer = setInterval(() => {
+      if (ws.readyState !== 1) return;
+      ws.send(JSON.stringify({ type: 'relay', payload: { type: 'aim', t: performance.now(), x: aim.x, y: aim.y, seq: ++seq, fps: 30, ms: 8, markers: 4, lost: 0 } }));
+    }, 33);
+  });
+  ws.on('error', () => {});
+  return { setAim: (x, y) => { aim = { x, y }; }, close: () => { clearInterval(timer); try { ws.close(); } catch {} }, opened: () => ws.readyState === 1 };
 }
 
 async function main() {
@@ -93,11 +143,12 @@ async function main() {
   const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-dl-'));
   const chrome = spawn(CHROME, [
     '--headless=new', `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`,
-    '--no-first-run', '--no-default-browser-check', '--window-size=1366,768',
+    '--no-first-run', '--no-default-browser-check', `--window-size=${VW},${VH}`,
     '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required', 'about:blank',
   ], { stdio: 'ignore' });
   const errors = [];
+  let gunSim = null;
   try {
     await waitHttp(`${BASE}/health`);
     const ver = await (await waitHttp(`http://127.0.0.1:${DEBUG_PORT}/json/version`)).json();
@@ -106,178 +157,213 @@ async function main() {
     await browser.open();
     await browser.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads, eventsEnabled: true });
 
-    // ================= HOST (laptop) =================
-    const host = await newPage(browser);
-    collectErrors(host, 'host', errors);
-    await host.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
-    await host.send('Page.navigate', { url: `${BASE}/` });
-    const room = await host.waitFor(`(() => { const t = document.getElementById('room-code').textContent; return /^[A-Z0-9]{6}$/.test(t) ? t : null; })()`, 15000);
-    check('host: page loads, room code issued', room, room || 'no room');
-    check('host: QR code rendered', await host.waitFor(`!!document.querySelector('#qr canvas')`, 5000));
+    // ============ TAB A: mouse mode (no gun ever paired) ============
+    const a = await newPage(browser, VW, VH);
+    collectErrors(a, 'hostA', errors);
+    await a.send('Page.navigate', { url: `${BASE}/` });
+    check('title: screen shown with the engraved title and subtitle', await a.waitFor(`document.body.dataset.screen === 'title' && document.getElementById('title-h').textContent.trim() === 'Ghost Light' && /Point\\. Reveal\\. Banish\\./.test(document.querySelector('.subtitle').textContent)`, 10000));
+    check('font: IM Fell English loaded from this origin', await a.waitFor(`document.fonts.ready.then(() => document.fonts.check('20px "IM Fell English"'))`, 8000));
+    const tA = await a.eval(SEAL_STATE);
+    check('mouse mode (title): seals NOT rendered', tA.opacity === 0 && !tA.drawn, sealSummary(tA));
+    check('title: no UI box overlaps a quiet zone', tA.overlaps.length === 0, `${tA.boxes} boxes; overlaps: ${tA.overlaps.join(' ') || 'none'}`);
+    const btns = await a.eval(`[...document.querySelectorAll('#screen-title button')].map((b) => b.textContent.trim())`);
+    check('title: buttons Light the lantern / Calibrate / Settings', JSON.stringify(btns) === JSON.stringify(['Light the lantern', 'Calibrate', 'Settings']), btns.join(' | '));
+    check('a11y: keyboard focus starts on "Light the lantern"', (await a.eval(`document.activeElement && document.activeElement.id`)) === 'btn-light');
+    check('a11y: Mute / Reduce effects / Menu bar present on the title', await a.eval(`!document.getElementById('a11y-bar').hidden && !!document.getElementById('btn-mute') && !!document.getElementById('btn-reduce')`));
 
-    // seals: top layer and 22% of viewport height, drawn white/black
-    const seal = await host.eval(`(() => {
-      const c = document.getElementById('seals'); const s = getComputedStyle(c);
-      const scene = getComputedStyle(document.getElementById('scene'));
-      const ctx = c.getContext('2d'); const H = c.height, W = c.width;
-      // scan row through the TL marker's top border to measure its width in px
-      const y = Math.round(H * (0.04 + 0.22 * 0.25) + 2);
-      const row = ctx.getImageData(0, y, Math.round(W / 2), 1).data;
-      let first = -1, last = -1;
-      for (let x = 0; x < row.length / 4; x++) { const v = row[x * 4], a = row[x * 4 + 3]; if (a > 0 && v < 40) { if (first < 0) first = x; last = x; } }
-      return { z: Number(s.zIndex), sceneZ: Number(scene.zIndex) || 0, markerPx: last - first + 1, H, pe: s.pointerEvents };
-    })()`);
-    check('host: seals canvas is above the scene (top layer)', seal.z > seal.sceneZ, `z ${seal.z} > ${seal.sceneZ}`);
-    check('host: seal side ~22% of viewport height', Math.abs(seal.markerPx / seal.H - 0.22) < 0.01, `${seal.markerPx}px / ${seal.H}px = ${(seal.markerPx / seal.H * 100).toFixed(1)}%`);
-    const hudZ = await host.eval(`Number(getComputedStyle(document.getElementById('hud')).zIndex)`);
-    const warnZ = await host.eval(`Number(getComputedStyle(document.getElementById('warning')).zIndex)`);
-    check('host: seals are above the HUD layer (z order)', hudZ < seal.z, `hud z ${hudZ}, seals z ${seal.z}`);
-    console.log(`info: pre-play warning overlay z ${warnZ} (covers the seals only before play starts)`);
-
-    // enter the house (warning before play, explicit audio start)
-    await host.clickSelector('#begin');
-    check('host: warning dismissed by explicit button, HUD shown', await host.waitFor(`!document.getElementById('warning').classList.contains('visible') && !document.getElementById('hud').hidden`, 3000));
-
-    // geometric check: no visible HUD box intersects any seal (incl. quiet zone) during play
-    const sealOverlap = async () => host.eval(`(async () => {
-      const { sealLayout } = await import('/shared/seals.js');
-      const W = innerWidth, H = innerHeight;
-      const seals = sealLayout(W / H).map((s) => ({ x: s.outer.x * W, y: s.outer.y * H, w: s.outer.w * W, h: s.outer.h * H }));
-      const hits = [];
-      const els = [...document.querySelectorAll('#hud, #hud *')].filter((e) => { const st = getComputedStyle(e); const r = e.getBoundingClientRect();
-        return st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0 && r.height > 0 && e.id !== 'hud'; });
-      for (const e of els) { const r = e.getBoundingClientRect();
-        for (const s of seals) if (r.left < s.x + s.w && r.right > s.x && r.top < s.y + s.h && r.bottom > s.y) hits.push((e.id || e.tagName) + '@' + Math.round(r.left) + ',' + Math.round(r.top)); }
-      return { n: els.length, hits };
-    })()`);
-    const ov = await sealOverlap();
-    check('host: no visible HUD element overlaps any seal or its quiet zone', ov.n > 0 && ov.hits.length === 0, `${ov.n} visible HUD elements, overlaps: ${ov.hits.join(' ') || 'none'}`);
-
-    // ---- mouse mode: lantern follows the mouse ----
-    await host.move(683, 384);
+    await a.clickSelector('#btn-light');
+    check('notice: safety notice shown before play', await a.waitFor(`document.body.dataset.screen === 'notice'`, 3000));
+    const nA = await a.eval(SEAL_STATE);
+    check('notice: no UI box overlaps a quiet zone', nA.overlaps.length === 0, nA.overlaps.join(' ') || 'none');
+    await a.clickSelector('#btn-notice-ok');
+    check('pairing: card shown ("Bind your lantern", QR, room code)', await a.waitFor(`document.body.dataset.screen === 'pairing' && /Bind your lantern/.test(document.getElementById('pair-h').textContent) && !!document.querySelector('#qr canvas') && /^[A-Z0-9]{6}$/.test(document.getElementById('room-code').textContent)`, 8000));
+    const pA = await a.eval(SEAL_STATE);
+    check('pairing (unpaired): seals NOT rendered; no overlap', pA.opacity === 0 && !pA.drawn && pA.overlaps.length === 0, sealSummary(pA));
+    report.roomA = await a.eval(`document.getElementById('room-code').textContent`);
+    await a.clickSelector('#btn-mouse');
+    check('mouse: "Play with mouse instead" starts play', await a.waitFor(`document.body.dataset.screen === 'play'`, 3000));
+    // beam reveal + ambient
+    await a.move(1500, 800); await sleep(100);
+    await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: -10, y: -10 });
+    await a.eval(`document.documentElement.dispatchEvent(new MouseEvent('mouseleave')); true`);
     await sleep(400);
-    const lit = await host.eval(`(() => { const c = document.getElementById('scene'), x = c.getContext('2d');
-      const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data);
-      return { centre: at(683, 384), far: at(683 + 330, 384 + 250) }; })()`);
-    const warm = (p) => p[0] > 60 && p[0] > p[2] + 20;
-    check('mouse mode: lantern beam lit at the cursor (warm), dark far away', warm(lit.centre) && lit.far[0] < 20, `centre rgb ${lit.centre.slice(0, 3)}, far rgb ${lit.far.slice(0, 3)}`);
-    await host.move(300, 500); await sleep(300);
-    const moved = await host.eval(`Array.from(document.getElementById('scene').getContext('2d').getImageData(300, 500, 1, 1).data)`);
-    check('mouse mode: beam follows the mouse', warm(moved), `rgb ${moved.slice(0, 3)} at new cursor`);
-    // shoot in the lantern room (no crash; click is handled)
-    await host.click(300, 500); await sleep(200);
-
-    // render FPS (headless, measured — not a laptop measurement)
-    await sleep(2200);
-    const fpsText = await host.eval(`document.getElementById('fps').textContent`);
-    console.log(`info: host render loop in HEADLESS Chrome: "${fpsText}" (headless throttles rAF; not a real-laptop figure)`);
-
-    // ---- scored trial, front block (7 shots), every click counts ----
-    await host.clickSelector('#btn-trial');
-    await host.waitFor(`!document.getElementById('trial-blocks').hidden`, 2000);
-    await host.clickSelector('#trial-blocks button[data-block="front"]');
+    const amb = await a.eval(`(async () => { const { relativeLuminance } = await import('/shared/contrast.js');
+      const c = document.getElementById('scene'), x = c.getContext('2d'); const d = x.getImageData(0, 0, c.width, c.height).data;
+      let s = 0, n = 0, e = 0, e2 = 0; for (let i = 0; i < d.length; i += 4 * 61) { s += relativeLuminance([d[i], d[i+1], d[i+2]]); const v = (0.2126 * d[i] + 0.7152 * d[i+1] + 0.0722 * d[i+2]) / 255; e += v; e2 += v * v; n++; }
+      return { mean: s / n, spread: Math.sqrt(Math.max(0, e2 / n - (e / n) ** 2)) }; })()`);
+    report.ambientFrame = amb;
+    check('play: dim room (about L* 6) yet not a blank page (visible detail)', amb.mean > 0.004 && amb.mean < 0.03 && amb.spread > 0.02,
+      `mean relative luminance ${amb.mean.toFixed(4)} (target 0.0066 = L* 6), encoded-luma spread ${amb.spread.toFixed(3)} (> 0.02 = detail, not a flat page)`);
+    await a.move(958, 468); await sleep(400);
+    const beam = await a.eval(`(() => { const x = document.getElementById('scene').getContext('2d'); const at = (p, q) => Array.from(x.getImageData(p, q, 1, 1).data);
+      return { centre: at(958, 468), far: at(958 + 560, 468 + 300) }; })()`);
+    const lum = (p) => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    check('play (mouse): beam reveals the room at the cursor, ambient elsewhere', lum(beam.centre) > lum(beam.far) * 2 && lum(beam.far) > 4, `centre rgb ${beam.centre.slice(0, 3)}, far rgb ${beam.far.slice(0, 3)}`);
+    const plA = await a.eval(SEAL_STATE);
+    check('play (mouse mode): seals NOT rendered; HUD clear of quiet zones', plA.opacity === 0 && !plA.drawn && plA.overlaps.length === 0, `${sealSummary(plA)}; overlaps ${plA.overlaps.join(' ') || 'none'}`);
+    await a.screenshot('play-mouse.png');
+    // ledger + debug FPS
+    await a.key('Escape');
+    check('ledger: Esc opens the slide-down ledger', await a.waitFor(`document.body.dataset.menu === 'open' && document.getElementById('ledger').classList.contains('open')`, 2000));
+    await a.waitFor(`(() => { const l = document.getElementById('ledger'); return !l.hidden && l.classList.contains('open') && getComputedStyle(l).transform === 'matrix(1, 0, 0, 1, 0, 0)'; })()`, 3000); // slide finished
+    if (process.env.E2E_VERBOSE) console.log('  ledger state:', JSON.stringify(await a.eval(`(() => { const l = document.getElementById('ledger'); const r = l.getBoundingClientRect();
+      const cb = document.getElementById('ledger-debug').getBoundingClientRect(); const top = document.elementFromPoint(cb.x + cb.width / 2, cb.y + cb.height / 2);
+      return { hidden: l.hidden, cls: l.className, rect: [r.x, r.y, r.width, r.height].map(Math.round), cb: [cb.x, cb.y, cb.width, cb.height].map(Math.round), topAtCheckbox: top && (top.id || top.tagName), transform: getComputedStyle(l).transform }; })()`)));
+    await a.clickSelector('#ledger-debug');
+    if (process.env.E2E_VERBOSE) console.log('  after click:', JSON.stringify(await a.eval(`({ checked: document.getElementById('ledger-debug').checked, debugHidden: document.getElementById('debug').hidden, menu: document.body.dataset.menu })`)));
+    await a.clickSelector('#btn-ledger-close');
+    await a.waitFor(`document.getElementById('ledger').hidden`, 3000);
+    await a.move(958, 468);
+    await sleep(3500);
+    const dbg = await a.eval(`document.getElementById('debug').textContent`);
+    report.fps = (dbg.match(/render (\d+) fps\s+frame work ([\d.]+) ms/) || []).slice(1);
+    report.ambientLayer = (dbg.match(/ambient luminance ([\d.]+)/) || [])[1];
+    report.gpu = await a.eval(`(() => { try { const g = document.createElement('canvas').getContext('webgl'); const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); } catch (e) { return 'unknown'; } })()`);
+    check('debug: render FPS and frame work time measured', report.fps.length === 2, `${dbg.split('\n')[0]} | GPU: ${report.gpu}`);
+    // reduce effects + mute from the play screen (keys)
+    await a.key('r'); await a.key('m');
+    check('a11y: keys R and M toggle Reduce effects and Mute', await a.eval(`document.getElementById('btn-reduce').getAttribute('aria-pressed') === 'true' && document.getElementById('btn-mute').getAttribute('aria-pressed') === 'true'`));
+    await a.key('r'); await a.key('m');
+    // calibration (existing scored trial) in mouse mode
+    await a.key('Escape');
+    await a.waitFor(`(() => { const l = document.getElementById('ledger'); return !l.hidden && l.classList.contains('open') && getComputedStyle(l).transform === 'matrix(1, 0, 0, 1, 0, 0)'; })()`, 3000);
+    await a.clickSelector('#btn-ledger-calibrate');
+    await a.waitFor(`document.getElementById('ledger').hidden`, 3000); // the ledger shares the centre column with the calibration panel
+    check('calibrate: calibration test screen opens', await a.waitFor(`document.body.dataset.screen === 'calibrate'`, 3000));
+    const blockTop = await a.eval(`(() => { const el = document.querySelector('#trial-blocks button[data-block="front"]'); const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { rect: [r.x, r.y, r.width, r.height].map(Math.round), top: top ? (top.id || top.className || top.tagName) : null, isSelf: top === el,
+        mode: document.body.dataset.screen }; })()`);
+    check('calibrate: block buttons are clickable (topmost at their centre)', blockTop.isSelf, JSON.stringify(blockTop));
+    await a.clickSelector('#trial-blocks button[data-block="front"]');
     await sleep(300);
-    check('trial: HUD hidden while the block runs (nothing covers or eats a target)', await host.eval(`document.getElementById('hud').hidden`));
+    check('calibrate: panel and a11y bar hidden while a block runs', await a.eval(`document.getElementById('screen-calibrate').hidden && document.getElementById('a11y-bar').hidden`));
     const findTarget = `(() => { const c = document.getElementById('scene'), x = c.getContext('2d');
       const d = x.getImageData(0, 0, c.width, c.height).data; let sx = 0, sy = 0, n = 0;
       for (let y = 0; y < c.height; y += 2) for (let xx = 0; xx < c.width; xx += 2) { const i = (y * c.width + xx) * 4;
         if (d[i] > 215 && d[i + 1] > 215 && d[i + 2] > 205) { sx += xx; sy += y; n++; } }
       return n > 50 ? { x: sx / n, y: sy / n, n } : null; })()`;
-    let plannedHits = 0, plannedMisses = 0;
+    let planned = 0;
     for (let s = 0; s < 7; s++) {
-      const t = await host.waitFor(findTarget, 3000, 50);
-      if (!t) { check(`trial: target ${s + 1} visible`, false); break; }
-      // deliberate miss: 150 px toward the centre (radius is 7.5% of 768 = ~58 px), away from the HUD
-      if (s === 3) { await host.click(t.x < 683 ? t.x + 150 : t.x - 150, t.y); plannedMisses++; }
-      else { await host.click(t.x, t.y); plannedHits++; }
+      const t = await a.waitFor(findTarget, 3000, 50);
+      if (!t) { check(`calibrate: target ${s + 1} visible`, false); break; }
+      if (s === 3) await a.click(t.x < VW / 2 ? t.x + 200 : t.x - 200, t.y); else { await a.click(t.x, t.y); planned++; }
       await sleep(150);
-      if (process.env.E2E_VERBOSE) console.log(`  shot ${s + 1}: target (${t.x.toFixed(0)},${t.y.toFixed(0)}) n=${t.n}; room-line: ${await host.eval(`document.getElementById('room-line').textContent`)}`);
     }
-    check('trial: export button appears after the block', await host.waitFor(`!document.getElementById('btn-export').hidden`, 3000));
-    await host.clickSelector('#btn-export');
+    check('calibrate: export appears after the block', await a.waitFor(`!document.getElementById('btn-export').hidden && !document.getElementById('screen-calibrate').hidden`, 3000));
+    await a.clickSelector('#btn-export');
     let file = null;
     for (let i = 0; i < 50 && !file; i++) { file = fs.readdirSync(downloads).find((f) => f.endsWith('.json')); if (!file) await sleep(100); }
-    check('trial: JSON export downloaded', file, file || 'none');
     if (file) {
-      const data = JSON.parse(fs.readFileSync(path.join(downloads, file), 'utf8'));
-      const shots = data.shots || [];
+      const shots = JSON.parse(fs.readFileSync(path.join(downloads, file), 'utf8')).shots || [];
       const hits = shots.filter((x) => x.hit).length;
-      const fields = ['timestamp', 'block', 'hit', 'errorPercentViewportHeight', 'markersSeen', 'trackingFps', 'roundTripMs', 'transport'];
-      check('trial export: 7 shots in block "front"', shots.length === 7 && shots.every((x) => x.block === 'front'), `${shots.length} shots`);
-      check('trial export: hits match the planned clicks (6 hit, 1 miss)', hits === plannedHits && shots.length - hits === plannedMisses, `${hits} hits / ${shots.length - hits} misses`);
-      check('trial export: required fields present on every shot', shots.every((x) => fields.every((f) => f in x)), fields.join(', '));
-      console.log(`info: export file ${file}, first shot: ${JSON.stringify(shots[0])}`);
-    }
+      check('calibrate export: 7 shots, 6 hits + 1 planned miss, scoring fields intact', shots.length === 7 && hits === planned &&
+        shots.every((x) => ['timestamp', 'block', 'hit', 'errorPercentViewportHeight', 'markersSeen', 'trackingFps', 'roundTripMs', 'transport'].every((f) => f in x)), `${shots.length} shots, ${hits} hits`);
+    } else check('calibrate: JSON export downloaded', false);
+    a.close();
 
-    // ================= GUN (phone) — Chrome fake camera =================
-    const gun = await newPage(browser);
+    // ============ TAB B: paired via a synthetic gun (seals must show) ============
+    const b = await newPage(browser, VW, VH);
+    collectErrors(b, 'hostB', errors);
+    await b.send('Page.navigate', { url: `${BASE}/?oilrate=40` });
+    // Tab A is still open and hosts the remembered room: Tab B must be refused and take a fresh one
+    const roomB = await b.waitFor(`(() => { const c = document.getElementById('room-code').textContent; return document.body.dataset.screen === 'title' && /^[A-Z0-9]{6}$/.test(c) && c !== ${JSON.stringify(report.roomA)} ? c : null; })()`, 10000);
+    check('second host tab: refused the remembered room and took a fresh one', roomB && roomB !== report.roomA, `tab A ${report.roomA}, tab B ${roomB}`);
+    await b.eval(`document.fonts.ready.then(() => true)`);
+    await sleep(500);
+    const tB = await b.eval(SEAL_STATE);
+    await b.screenshot('title.png'); report.title = sealSummary(tB);
+    await b.clickSelector('#btn-light');
+    await b.waitFor(`document.body.dataset.screen === 'notice'`, 3000);
+    await b.screenshot('notice.png'); report.notice = sealSummary(await b.eval(SEAL_STATE));
+    await b.clickSelector('#btn-notice-ok');
+    await b.waitFor(`document.body.dataset.screen === 'pairing'`, 3000);
+    await sleep(400);
+    const pB = await b.eval(SEAL_STATE);
+    await b.screenshot('pairing.png'); report.pairing = sealSummary(pB);
+    // watch the seal canvas from inside the page, then pair
+    await b.eval(`(() => { window.__sealWatch = { first: null, full: null };
+      const c = document.getElementById('seals');
+      const loop = () => { const o = Number(getComputedStyle(c).opacity); const now = performance.now();
+        if (o > 0 && window.__sealWatch.first === null) window.__sealWatch.first = now;
+        if (o >= 1 && window.__sealWatch.full === null) window.__sealWatch.full = now;
+        if (window.__sealWatch.full === null) requestAnimationFrame(loop); };
+      requestAnimationFrame(loop); return true; })()`);
+    const room = await b.eval(`document.getElementById('room-code').textContent`);
+    gunSim = syntheticGun(room);
+    const bound = await b.waitFor(`document.body.dataset.paired === 'true' && /Lantern bound/.test(document.getElementById('pair-h').textContent)`, 8000);
+    check('pairing: "Lantern bound" when the gun pairs', bound);
+    const w = await b.waitFor(`window.__sealWatch.full !== null && ({ pairedAt: Number(document.body.dataset.pairedAt), ...window.__sealWatch })`, 3000);
+    if (w) {
+      report.fade = { firstMs: w.first - w.pairedAt, fullMs: w.full - w.pairedAt };
+      check('wards: rendered at once and fully opaque within 300 ms of pairing', report.fade.firstMs <= 50 && report.fade.fullMs <= 300 + 34,
+        `first visible +${report.fade.firstMs.toFixed(0)} ms, full brightness +${report.fade.fullMs.toFixed(0)} ms (fade 250 ms; up to 2 frames of rAF granularity allowed)`);
+    } else check('wards: fade-in observed', false);
+    check('pairing: card collapses into play', await b.waitFor(`document.body.dataset.screen === 'play'`, 3000));
+    gunSim.setAim(0.5, 0.5);
+    await sleep(700);
+    const plB = await b.eval(SEAL_STATE);
+    check('play (paired): seals RENDERED above everything, quiet zone pure white, no overlaps',
+      plB.opacity === 1 && plB.drawn && plB.quietZonePixel.slice(0, 3).join() === '255,255,255' && plB.sealsZ > plB.maxOtherZ && plB.overlaps.length === 0,
+      `${sealSummary(plB)}; overlaps ${plB.overlaps.join(' ') || 'none'}`);
+    await b.screenshot('play.png'); report.play = sealSummary(plB);
+    const oil1 = await b.eval(`Number(document.getElementById('oil-bar').getAttribute('aria-valuenow'))`);
+    await b.key('Escape');
+    await b.waitFor(`(() => { const l = document.getElementById('ledger'); return !l.hidden && l.classList.contains('open') && getComputedStyle(l).transform === 'matrix(1, 0, 0, 1, 0, 0)'; })()`, 3000);
+    const mB = await b.eval(SEAL_STATE);
+    check('menu open: seals still RENDERED and above the ledger; ledger clear of quiet zones', mB.opacity === 1 && mB.drawn && mB.sealsZ > mB.maxOtherZ && mB.overlaps.length === 0,
+      `${sealSummary(mB)}; overlaps ${mB.overlaps.join(' ') || 'none'}`);
+    await b.screenshot('menu.png'); report.menu = sealSummary(mB);
+    const oilPaused = await b.eval(`Number(document.getElementById('oil-bar').getAttribute('aria-valuenow'))`);
+    await b.clickSelector('#btn-ledger-close');
+    // oil drains while the beam is on (synthetic gun aims at the centre); ?oilrate=40 -> ~2 s
+    const over = await b.waitFor(`document.body.dataset.screen === 'gameover'`, 15000, 100);
+    check('oil: drains with the beam on and the lantern goes out at 0', over && oil1 <= 100, `oil before menu ${oil1}%, while menu open ${oilPaused}% (paused)`);
+    await sleep(500);
+    const gB = await b.eval(SEAL_STATE);
+    check('game over: "The lantern goes out", stats, Light it again / Menu; seals RENDERED', gB.opacity === 1 && gB.drawn && gB.overlaps.length === 0 &&
+      await b.eval(`/The lantern goes out/.test(document.getElementById('over-h').textContent) && !!document.getElementById('btn-again') && !!document.getElementById('btn-over-menu')`), sealSummary(gB));
+    await b.screenshot('gameover.png'); report.gameover = sealSummary(gB);
+    gunSim.close(); gunSim = null;
+    b.close();
+
+    // ============ GUN (phone) page with Chrome's fake camera ============
+    const room2 = (await (await fetch(`${BASE}/api/room`)).json()).room;
+    const hostC = await newPage(browser, 1366, 768); // a host so the gun has a peer
+    collectErrors(hostC, 'hostC', errors);
+    await hostC.send('Page.navigate', { url: `${BASE}/` });
+    const gun = await newPage(browser, 412, 915, true);
     collectErrors(gun, 'gun', errors);
-    await gun.send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2.6, mobile: true });
     await gun.send('Browser.grantPermissions', { permissions: ['videoCapture'], origin: BASE }).catch(() => {});
-    await gun.send('Page.navigate', { url: `${BASE}/gun?room=${room}` });
-    check('gun: /gun?room=CODE loads', await gun.waitFor(`!!document.getElementById('trigger')`, 8000));
-    check('gun: no <video> in the DOM before start', (await gun.eval(`document.querySelectorAll('video').length`)) === 0);
+    await gun.send('Page.navigate', { url: `${BASE}/gun?room=${room2}` });
+    check('gun: /gun?room=CODE loads with the bundled font', await gun.waitFor(`!!document.getElementById('trigger') && document.fonts.ready.then(() => document.fonts.check('16px "IM Fell English"'))`, 8000));
     await gun.clickSelector('#begin');
-    await sleep(300);
-    // every control must be the topmost element at its own centre (i.e. actually tappable)
-    const tappable = async (label) => {
-      const hitTest = await gun.eval(`(() => { const out = {};
-        for (const id of ['btn-hires', 'btn-phoneview', 'btn-debug', 'btn-rot', 'camera-select', 'trigger']) {
-          const el = document.getElementById(id); const b = el.getBoundingClientRect();
-          const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-          out[id] = top === el || el.contains(top) ? 'ok' : 'covered by ' + (top ? (top.id || top.className || top.tagName) : 'nothing');
-        } return out; })()`);
-      const covered = Object.entries(hitTest).filter(([, v]) => v !== 'ok');
-      check(`gun: every control is tappable (${label})`, covered.length === 0, covered.length ? covered.map(([k, v]) => `${k}: ${v}`).join('; ') : 'all ok');
-    };
-    await tappable('phone view off');
     await sleep(2500);
-    await gun.clickSelector('#btn-debug');
-    await sleep(800);
-    const dbg = await gun.eval(`document.getElementById('debug').innerText`);
-    check('gun: debug shows actual camera resolution', /camera: \d+x\d+/.test(dbg), (dbg.match(/camera:[^\n]*/) || [''])[0]);
-    check('gun: debug shows active dictionary', /dictionary: ARUCO_MIP_36h12/.test(dbg), (dbg.match(/dictionary:[^\n]*/) || [''])[0]);
-    check('gun: worker ran on real frames (detection time reported)', /detection ms: \d/.test(dbg) && !/detection ms: 0\.0/.test(dbg), (dbg.match(/detection ms:[^\n]*/) || [''])[0]);
-    check('gun: fake camera has no seals -> AIM LOST', (await gun.eval(`document.getElementById('aim-lost').textContent`)) === 'AIM LOST');
-    check('gun: still no <video> in the DOM while capturing', (await gun.eval(`document.querySelectorAll('video').length`)) === 0);
-    const hdLabel = await gun.eval(`document.getElementById('btn-hires').textContent`);
-    check('gun: HD toggle visible, default 1280x720', /HD OFF \(1280x720\)/.test(hdLabel), hdLabel);
-
-    // phone view: no reliable solution -> fully black (+ fixed crosshair) with AIM LOST
-    await gun.clickSelector('#btn-phoneview');
-    await sleep(1200);
-    const pv = await gun.eval(`(() => { const c = document.getElementById('phone-view'), x = c.getContext('2d');
-      const d = x.getImageData(0, 0, c.width, c.height).data; let nonBlack = 0, amber = 0;
-      for (let i = 0; i < d.length; i += 4) { const blk = d[i] === 0 && d[i+1] === 0 && d[i+2] === 0;
-        if (!blk) { if (d[i] === 232 && d[i+1] === 169 && d[i+2] === 75) amber++; else nonBlack++; } }
-      return { w: c.width, h: c.height, nonBlack, amber, lost: !document.getElementById('phone-view-lost').hidden }; })()`);
-    check('privacy: phone view fails closed (only black + crosshair, AIM LOST shown)', pv.nonBlack === 0 && pv.amber > 0 && pv.lost, `${pv.w}x${pv.h}, non-black non-crosshair px: ${pv.nonBlack}, crosshair px: ${pv.amber}`);
-    await tappable('phone view on');
-
-    // remembered HD toggle + re-zero requirement
-    await gun.clickSelector('#btn-hires');
-    await sleep(2500);
-    const hd2 = await gun.eval(`({ label: document.getElementById('btn-hires').textContent, stored: localStorage.getItem('ghostlight-highres'), zero: document.getElementById('zero-line').textContent })`);
-    check('gun: HD toggle switches to 1920x1080 and is remembered', /HD ON \(1920x1080\)/.test(hd2.label) && hd2.stored === '1', `${hd2.label}, stored=${hd2.stored}`);
-    check('gun: capture change requires re-zero', /re-zero/i.test(hd2.zero), hd2.zero);
-    await gun.send('Page.reload');
-    // the static HTML label is "HD OFF"; gun.js rewrites it from localStorage once it runs,
-    // so wait (bounded) for the remembered state rather than racing module execution
-    const hd3 = await gun.waitFor(`(() => { const t = document.getElementById('btn-hires')?.textContent || ''; return /HD ON/.test(t) ? t : null; })()`, 5000);
-    check('gun: HD choice survives reload', hd3, hd3 || await gun.eval(`document.getElementById('btn-hires').textContent`));
-    await gun.eval(`localStorage.removeItem('ghostlight-highres'); true`);
-    const camOpts = await gun.eval(`document.getElementById('camera-select').options.length`);
-    check('gun: camera selector present', camOpts >= 1, `${camOpts} option(s) before start`);
-
-    check('no console errors or exceptions on either page', errors.length === 0, errors.length ? errors.join(' | ') : 'none');
-    host.close(); gun.close(); browser.close();
+    const tap = await gun.eval(`(() => { const out = [];
+      for (const id of ['btn-hires', 'btn-phoneview', 'btn-debug', 'btn-rot', 'camera-select', 'trigger']) {
+        const el = document.getElementById(id); const b = el.getBoundingClientRect();
+        const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+        if (!(top === el || el.contains(top))) out.push(id + ' covered by ' + (top ? (top.id || top.className) : 'nothing'));
+      } return out; })()`);
+    check('gun: every control is tappable', tap.length === 0, tap.join('; ') || 'all ok');
+    check('gun: AIM LOST shown as bone on a blood plate (contrast >= 4.5:1)', await gun.eval(`(() => { const e = document.getElementById('aim-lost'); return e.textContent === 'AIM LOST' && e.classList.contains('danger') && getComputedStyle(e).backgroundColor === 'rgb(140, 28, 28)'; })()`));
+    check('gun: no <video> element in the DOM while capturing', (await gun.eval(`document.querySelectorAll('video').length`)) === 0);
+    await gun.clickSelector('#btn-phoneview'); await sleep(1200);
+    const pv = await gun.eval(`(() => { const c = document.getElementById('phone-view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let other = 0; for (let i = 0; i < d.length; i += 4) { const blk = d[i] === 0 && d[i+1] === 0 && d[i+2] === 0; const amber = d[i] === 232 && d[i+1] === 169 && d[i+2] === 75; if (!blk && !amber) other++; } return other; })()`);
+    check('privacy: phone view fails closed (black + crosshair only)', pv === 0, `${pv} camera-derived pixels`);
+    check('no console errors or exceptions on any page', errors.length === 0, errors.length ? errors.join(' | ') : 'none');
+    hostC.close(); gun.close(); browser.close();
   } catch (e) {
     check('e2e harness completed', false, String(e && e.stack || e));
   } finally {
+    if (gunSim) gunSim.close();
     chrome.kill(); server.kill();
     await sleep(300);
     try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
   }
+  console.log('\n--- report ---');
+  console.log(JSON.stringify(report, null, 2));
   const failed = results.filter((r) => !r.ok);
   console.log(`\nE2E: ${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length ? 1 : 0);

@@ -1,3 +1,7 @@
+---
+inclusion: always
+---
+
 # Ghost Light — Tech Steering
 
 ## Stack (fixed)

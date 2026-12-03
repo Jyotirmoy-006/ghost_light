@@ -1,115 +1,174 @@
-/* Ghost Light — styles. Art direction: near-black base, warm lantern amber,
-   pale phosphor spirits, deep red only for danger. Readable contrast everywhere. */
+/* Ghost Light — styles. Design tokens are documented in .kiro/steering/horror-design.md.
+   Text pairs are checked >= 4.5:1 by shared/contrast.js tests. --blood is danger only and
+   is never used as text on dark backgrounds (danger text = --bone on a --blood plate). */
+
+@font-face {
+  font-family: 'IM Fell English';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/im-fell-english-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
-  --black: #050507;
-  --ink: #cdd2c8;         /* pale phosphor tint for text */
-  --lantern: #e8a94b;     /* warm amber */
-  --spirit: #bfe6c1;      /* sickly pale phosphor */
-  --danger: #7a0e14;      /* deep red, danger only */
-  --panel: rgba(8, 9, 12, 0.88);
-  --line: #2a2d33;
+  --void: #040506;
+  --soot: #0c0e10;
+  --bone: #d8d0b8;
+  --lantern: #f0b45a;
+  --phosphor: #a8d8c8;
+  --blood: #8c1c1c;
+  --line: #2a2620;          /* hairline borders (non-text) */
+  --font: 'IM Fell English', Georgia, 'Palatino Linotype', serif;
+  --mono: Consolas, 'Courier New', monospace;
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--black); color: var(--ink);
-  font-family: Georgia, 'Times New Roman', serif; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: var(--void); color: var(--bone);
+  font-family: var(--font); overflow: hidden; }
+.mono, .debug, code, pre { font-family: var(--mono); }
+h1, h2 { font-weight: 400; font-variant: small-caps; letter-spacing: 0.12em; margin: 0 0 0.4em; }
+[hidden] { display: none !important; }
 
-.mono { font-family: Consolas, 'Courier New', monospace; }
+/* Focus is always visible, everywhere. */
+:focus-visible { outline: 2px solid var(--lantern); outline-offset: 3px; }
 
-.scene { position: fixed; inset: 0; width: 100vw; height: 100vh; background: var(--black); }
-/* Seals: above every play-time layer (scene, HUD). Only the pre-play warning (z 100) is higher. */
-.seals { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 90; pointer-events: none; }
+/* =============================== HOST (laptop) =============================== */
+body.host { user-select: text; }
+body.host .scene { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; background: var(--void); }
+/* Wards: the TOP layer. Above every screen, HUD, menu and effect. Hidden unless paired. */
+body.host .seals { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1000; pointer-events: none;
+  opacity: 0; }
 
-.overlay { position: fixed; inset: 0; z-index: 100; display: none; place-items: center;
-  background: var(--black); text-align: center; }
-.overlay.visible { display: grid; }
-.overlay h1 { font-size: 2.4rem; letter-spacing: 0.35em; font-weight: 400; color: var(--ink); }
-.overlay p, .controls-list { max-width: 34rem; margin: 0 auto; line-height: 1.6; color: var(--ink); }
-.controls-list { list-style: none; padding: 0; display: grid; gap: 0.5rem; justify-items: start; margin-top: 1rem; }
-.big-btn { margin-top: 1.5rem; font-size: 1.15rem; padding: 0.7rem 2.2rem; background: transparent;
-  color: var(--lantern); border: 1px solid var(--lantern); cursor: pointer; letter-spacing: 0.15em; }
-.big-btn:hover { background: rgba(232, 169, 75, 0.12); }
+/* Screens: positioned by host.js from shared/ui-layout.js (inline px), always in the centre column. */
+body.host #screens { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+body.host .screen { position: absolute; pointer-events: auto; overflow: auto; }
+body.host .card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7em;
+  text-align: center; padding: 1.2em 1.6em; background: rgba(4, 5, 6, 0.55); border: 1px solid var(--line); }
+body.host .card.parchment { background:
+    radial-gradient(ellipse at 50% 40%, rgba(216, 208, 184, 0.10), rgba(216, 208, 184, 0.02) 70%),
+    linear-gradient(var(--soot), var(--soot));
+  border: 1px solid #3a3226; box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7); }
+body.host .card.collapsing { animation: collapse 600ms ease-in forwards; }
+@keyframes collapse { to { transform: scaleY(0.02); opacity: 0; } }
 
-/* HUD: confined to the top band between the two top seals. --seal-band (vh) is set by
-   host.js from shared/seals.js sealExtentH(), so it always matches the drawn seals. */
-:root { --seal-band: 37vh; }
-.hud { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
-.hud[hidden] { display: none; }
-.hud-panel { position: absolute; top: 1vh; left: calc(var(--seal-band) + 2vh); right: calc(var(--seal-band) + 2vh);
-  max-height: calc(var(--seal-band) - 2vh); overflow: auto; pointer-events: auto;
-  display: flex; gap: 12px; align-items: flex-start; justify-content: center; flex-wrap: wrap;
-  background: var(--panel); border: 1px solid var(--line); padding: 8px; }
-.hud-panel[hidden] { display: none; }
-.hud-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-#room-line, #fps, #aim-status { color: #9aa08f; font-size: 12px; }
-#pair-ui { text-align: center; }
-#pair-ui[hidden] { display: none; }
-#room-code { font-size: 22px; letter-spacing: 0.3em; color: var(--lantern); }
-#pair-status { font-size: 11px; color: #9aa08f; }
-.qr { background: #fff; padding: 6px; display: inline-block; margin: 0 0 4px; }
-.qr img, .qr canvas { display: block; width: min(14vh, 120px); height: auto; image-rendering: pixelated; }
-#controls, #trial-blocks, .hud-options { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-#controls button, #trial-blocks button { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
-  padding: 6px 10px; cursor: pointer; font-size: 13px; }
-#controls button:hover, #trial-blocks button:hover { border-color: var(--lantern); color: var(--lantern); }
-#trial-blocks[hidden], #controls [hidden] { display: none; }
-.hud-options label { color: #9aa08f; font-size: 12px; }
-.slider-line { font-size: 12px; color: #9aa08f; display: flex; gap: 6px; align-items: center; }
-.slider-line input { width: 140px; }
-#audio-hint { font-size: 11px; color: #9aa08f; }
+.engraved { font-size: clamp(2.2rem, 7vh, 5rem); letter-spacing: 0.28em; margin: 0; color: var(--bone);
+  /* carved look: dark cut above-left, faint highlight below-right */
+  text-shadow: -1px -1px 0 #000, 1px 1px 0 rgba(216, 208, 184, 0.18), 0 0 18px rgba(240, 180, 90, 0.08); }
+.subtitle { margin: 0 0 0.6em; font-size: clamp(1rem, 2.4vh, 1.4rem); letter-spacing: 0.3em; color: var(--lantern); }
+.small { font-size: 0.9rem; line-height: 1.5; max-width: 38em; color: var(--bone); }
+.stack { display: flex; flex-direction: column; gap: 0.5em; align-items: stretch; min-width: 15em; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: center; }
+.candle { width: 60px; height: 80px; }
 
-/* ---- gun (phone) ---- */
-body.gun { user-select: none; -webkit-user-select: none; touch-action: none; }
+.btn { font: inherit; font-size: 1.08rem; letter-spacing: 0.08em; padding: 0.5em 1.4em; cursor: pointer;
+  background: var(--soot); color: var(--bone); border: 1px solid #3a3226; }
+.btn:hover { border-color: var(--lantern); color: var(--lantern); }
+.btn.primary { background: var(--lantern); color: var(--void); border-color: var(--lantern); }
+.btn.primary:hover { background: #f6c77f; color: var(--void); }
+.btn.ink { background: transparent; color: var(--bone); border-color: #4a4032; }
+
+.notice-list { text-align: left; line-height: 1.6; max-width: 34em; margin: 0; padding-left: 1.2em; }
+.toggles { display: flex; flex-direction: column; gap: 0.4em; align-items: flex-start; }
+
+.qr { background: #fff; padding: 8px; display: inline-block; }
+.qr canvas { display: block; width: min(22vh, 220px); height: auto; image-rendering: pixelated; }
+/* IM Fell English has old-style figures (its 0 reads as "o", 3/5 drop below the line).
+   Anything a player reads as a number or types (room code) uses lining figures. */
+.num { font-family: 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif; font-variant-numeric: lining-nums tabular-nums; }
+.room-code { margin: 0; font-size: clamp(1.8rem, 5vh, 3rem); letter-spacing: 0.5em; padding-left: 0.5em; color: var(--lantern); }
+.parchment-text { margin: 0; }
+.bound { color: var(--phosphor); letter-spacing: 0.2em; font-variant: small-caps; font-size: 1.4rem; }
+
+.danger-plate { background: var(--blood); color: var(--bone); padding: 0.2em 0.8em; }
+.stats { display: grid; grid-template-columns: auto auto; gap: 0.3em 1.4em; margin: 0.4em 0 0.8em; }
+.stats dt { text-align: right; } .stats dd { margin: 0; text-align: left; color: var(--phosphor); }
+
+.calib-panel { display: flex; flex-direction: column; gap: 0.5em; align-items: center; padding: 0.6em 1em;
+  background: rgba(12, 14, 16, 0.92); border: 1px solid var(--line); }
+.calib-panel h2 { font-size: 1.3rem; margin: 0; }
+
+/* HUD (play): rects from shared/ui-layout.js */
+body.host .hud { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+.hud-top { position: absolute; display: flex; align-items: center; gap: 0.8em; justify-content: center;
+  background: rgba(4, 5, 6, 0.6); padding: 0 1em; }
+.hud-label { font-variant: small-caps; letter-spacing: 0.15em; color: var(--lantern); }
+.oil-bar { flex: 1; max-width: 40%; height: 12px; border: 1px solid #4a3a22; background: var(--soot); }
+.oil-fill { height: 100%; width: 100%; background: var(--lantern); transform-origin: left center; }
+.oil-bar.low .oil-fill { background: var(--blood); }
+.oil-bar.low { border-color: var(--blood); }
+.souls { color: var(--phosphor); letter-spacing: 0.08em; white-space: nowrap; }
+body.host .aim-lost { position: absolute; display: grid; place-items: center; font-size: 1.4rem;
+  letter-spacing: 0.4em; font-variant: small-caps; }
+
+/* Mute / Reduce effects / Menu bar: on every screen. */
+.a11y-bar { position: fixed; z-index: 40; display: flex; gap: 0.5em; justify-content: center; align-items: center; }
+.chip { font: inherit; font-size: 0.95rem; padding: 0.25em 0.9em; cursor: pointer; background: var(--soot);
+  color: var(--bone); border: 1px solid #3a3226; }
+.chip[aria-pressed="true"], .chip[aria-expanded="true"] { border-color: var(--lantern); color: var(--lantern); }
+
+/* Ledger: slides down from the top edge, in the centre column (never near the seals). */
+.ledger { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 0.6em; padding: 1em 1.4em;
+  background: var(--soot); border: 1px solid #3a3226; border-top: none; overflow: auto;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8); transform: translateY(-100%); transition: transform 260ms ease-out; }
+.ledger.open { transform: translateY(0); }
+.ledger h2 { color: var(--lantern); }
+.ledger-row { display: flex; gap: 0.7em; align-items: center; }
+.ledger-row input[type="range"] { flex: 1; accent-color: var(--lantern); }
+
+body.host .debug { position: fixed; z-index: 45; margin: 0; padding: 0.5em; font-size: 12px; line-height: 1.4;
+  background: rgba(4, 5, 6, 0.85); color: var(--bone); pointer-events: none; }
+.toast { position: fixed; z-index: 45; padding: 0.4em 1em; background: var(--soot); color: var(--phosphor);
+  border: 1px solid var(--line); }
+
+/* ================================ GUN (phone) ================================ */
+body.gun { user-select: none; -webkit-user-select: none; touch-action: none; font-family: var(--font); }
+body.gun .overlay { position: fixed; inset: 0; z-index: 100; display: none; place-items: center;
+  background: var(--void); text-align: center; padding: 1em; }
+body.gun .overlay.visible { display: grid; }
+body.gun .overlay h1 { font-size: 2.2rem; letter-spacing: 0.3em; }
+body.gun .big-btn { margin-top: 1.2rem; font: inherit; font-size: 1.15rem; padding: 0.7rem 2rem; cursor: pointer;
+  background: var(--lantern); color: var(--void); border: 1px solid var(--lantern); letter-spacing: 0.12em; }
 /* Full-screen backdrop that only positions the trigger: it must NOT swallow taps meant for
    the controls above it, so only the trigger itself receives pointer events. */
 .gun-screen { position: fixed; inset: 0; z-index: 0; display: grid; place-items: end center;
-  background: linear-gradient(#0a0a0d, #050507 60%); pointer-events: none; }
+  background: linear-gradient(var(--soot), var(--void) 60%); pointer-events: none; }
 .gun-screen #trigger { pointer-events: auto; }
-.gun-top { z-index: 10; pointer-events: none; }
-.gun-actions { z-index: 20; }
-#debug { z-index: 30; }
-.gun-top { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 14px 10px; }
-.gun-title { letter-spacing: 0.4em; color: var(--ink); font-size: 14px; margin: 0 0 4px; }
-.tracking-glow { width: 64px; height: 6px; margin: 8px auto 0; border-radius: 3px;
-  background: var(--line); transition: background 0.2s; }
+.gun-top { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 14px 10px; z-index: 10; pointer-events: none; }
+.gun-actions { position: fixed; top: 84px; left: 0; right: 0; display: flex; gap: 10px; z-index: 20;
+  justify-content: center; flex-wrap: wrap; }
+.gun-title { letter-spacing: 0.4em; color: var(--bone); font-size: 14px; margin: 0 0 4px; }
+.tracking-glow { width: 64px; height: 6px; margin: 8px auto 0; border-radius: 3px; background: var(--line); transition: background 0.2s; }
 .tracking-glow.ok { background: var(--lantern); box-shadow: 0 0 12px var(--lantern); }
-.tracking-glow.lost { background: var(--danger); box-shadow: 0 0 12px var(--danger); }
-.aim-lost { color: var(--danger); font-size: 13px; letter-spacing: 0.2em; height: 18px; }
-.zero-line { color: var(--lantern); font-size: 12px; height: 18px; }
-#trigger { width: 88vw; max-width: 420px; height: 42vh; min-height: 200px; margin: 0 0 26px;
+.tracking-glow.lost { background: var(--blood); box-shadow: 0 0 12px var(--blood); }
+body.gun .aim-lost { font-size: 13px; letter-spacing: 0.2em; min-height: 18px; display: inline-block; padding: 0 0.6em; color: var(--bone); }
+body.gun .aim-lost.danger { background: var(--blood); color: var(--bone); }
+body.gun .aim-lost.hit { color: var(--lantern); }
+.zero-line { color: var(--lantern); font-size: 12px; min-height: 18px; }
+#trigger { width: 88vw; max-width: 420px; height: 42vh; min-height: 200px; margin: 0 0 26px; font: inherit;
   border-radius: 18px 18px 60px 60px / 18px 18px 40px 40px;
   background: repeating-linear-gradient(45deg, #14151a, #14151a 10px, #101117 10px, #101117 20px);
-  border: 1px solid var(--line); color: #6c7168; font-size: 20px; letter-spacing: 0.35em; }
+  border: 1px solid var(--line); color: var(--bone); font-size: 20px; letter-spacing: 0.35em; }
 #trigger:active { border-color: var(--lantern); }
-.gun-actions { position: fixed; top: 84px; left: 0; right: 0; display: flex; gap: 10px;
-  justify-content: center; flex-wrap: wrap; }
-.gun-actions button { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
-  padding: 10px 16px; font-size: 15px; }
-.gun-actions button:hover { border-color: var(--lantern); }
+.gun-actions button { font: inherit; background: var(--soot); color: var(--bone); border: 1px solid #3a3226; padding: 10px 16px; font-size: 15px; }
+.gun-actions button:hover, .gun-actions button[aria-pressed="true"] { border-color: var(--lantern); color: var(--lantern); }
 /* Debug overlay: read-only, never intercepts taps; sits bottom-left above the trigger,
    clear of the button row and the centred phone view. */
-#debug { position: fixed; left: 4px; bottom: calc(42vh + 40px); max-width: 32vw; background: rgba(0,0,0,0.85);
-  color: #b4baa9; font-size: 11px; padding: 6px; line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; }
-#debug[hidden] { display: none; }
+body.gun #debug { position: fixed; left: 4px; bottom: calc(42vh + 40px); max-width: 32vw; z-index: 30;
+  background: rgba(4, 5, 6, 0.88); color: var(--bone); font-family: var(--mono); font-size: 11px; padding: 6px;
+  line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; }
 /* Masked phone view: opaque black background; only same-frame screen-quad pixels drawn. */
 .phone-view-wrap { position: fixed; bottom: calc(42vh + 40px); left: 50%; transform: translateX(-50%);
-  width: 34vw; max-width: 200px; aspect-ratio: 9 / 16; background: #000; border: 1px solid var(--line);
-  z-index: 40; }
-.phone-view-wrap[hidden] { display: none; }
+  width: 34vw; max-width: 200px; aspect-ratio: 9 / 16; background: #000; border: 1px solid var(--line); z-index: 15; }
 .phone-view { width: 100%; height: 100%; display: block; background: #000; image-rendering: pixelated; }
-.phone-view-lost { position: absolute; inset: 0; display: grid; place-items: center;
-  color: #e05a62; font-size: 13px; letter-spacing: 0.2em; background: #000; }
-.phone-view-lost[hidden] { display: none; }
-.cam-select { color: var(--ink); font-size: 13px; display: flex; gap: 6px; align-items: center; }
-.cam-select select { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
-  padding: 8px; max-width: 46vw; font-size: 14px; }
-.gun-actions button[aria-pressed="true"] { border-color: var(--lantern); color: var(--lantern); }
-.gun-msg { color: var(--ink); max-width: 30rem; text-align: center; line-height: 1.6; }
-.gun-msg strong { color: var(--danger); }
-
-button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--lantern); }
+.phone-view-lost { position: absolute; inset: auto 0 0 0; text-align: center; font-size: 13px; letter-spacing: 0.2em;
+  background: var(--blood); color: var(--bone); }
+.cam-select { color: var(--bone); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.cam-select select { background: var(--soot); color: var(--bone); border: 1px solid #3a3226; padding: 8px; max-width: 46vw; font-size: 14px; }
+.gun-msg { color: var(--bone); max-width: 30rem; text-align: center; line-height: 1.6; }
+.gun-msg strong { background: var(--blood); color: var(--bone); padding: 0 0.3em; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

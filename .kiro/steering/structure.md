@@ -1,3 +1,7 @@
+---
+inclusion: always
+---
+
 # Ghost Light — Structure Steering
 
 ```
@@ -12,6 +16,17 @@
 /shared/aim-history.js    timestamped aim buffer
 /shared/hit-test.js       aspect-correct hit test
 /shared/privacy-mask.js   phone-view masking geometry (pure)
+/shared/seals.js          seal layout + marker acceptance (pure)
+/shared/plaque.js         seal plaque frame geometry, shared by host + synthetic test (pure)
+/shared/seal-visibility.js  seal render state: hidden / fading in / visible (pure)
+/shared/oil.js            lantern-oil state machine (pure)
+/shared/contrast.js       WCAG contrast for design-token text pairs (pure)
+/shared/ui-layout.js      HUD / menu / ghost-safe rectangles clear of the seals (pure)
+/public/room.js           dim room art + cached layers + beam reveal
+/public/effects.js        grain tile, scanlines, vignette, heartbeat pulse (cached)
+/public/screens.js        title / notice / pairing / play / game over / ledger state
+/public/fonts/            IM Fell English latin woff2 + OFL.txt (vendored, no CDN)
+/evidence/screens/        automated UI screenshots (NOT trial evidence)
 /public/index.html, /public/host.js   laptop (host)
 /public/gun.html, /public/gun.js      phone (gun)
 /public/tracker-worker.js             marker detection in a Web Worker
