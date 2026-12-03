@@ -135,6 +135,10 @@ function syntheticGun(room) {
       send({ type: 'aim', t, x: a.x, y: a.y, seq: ++seq, fps: 30, ms: 8, markers: 4, lost: 0 });
     }, 33); // ~30 Hz like a phone; Node timer jitter adds realistic irregularity
   });
+  ws.on('message', (data) => {
+    let m; try { m = JSON.parse(String(data)); } catch { return; }
+    if (m.type === 'relay' && m.payload && m.payload.type === 'ping') send({ type: 'pong', t: m.payload.t });
+  });
   ws.on('error', () => {});
   return {
     setAim: (x, y) => { path = null; aim = { x, y }; },
@@ -260,6 +264,7 @@ async function main() {
     for (let s = 0; s < 7; s++) {
       const t = await a.waitFor(findTarget, 3000, 50);
       if (!t) { check(`calibrate: target ${s + 1} visible`, false); break; }
+      if (s === 0) { await a.move(t.x + 30, t.y + 20); await sleep(120); await a.screenshot('reticle-trial.png'); }
       if (s === 3) await a.click(t.x < VW / 2 ? t.x + 200 : t.x - 200, t.y); else { await a.click(t.x, t.y); planned++; }
       await sleep(150);
     }
@@ -358,7 +363,7 @@ async function main() {
       const sd = Math.sqrt(d.reduce((a, v) => a + (v - mean) ** 2, 0) / d.length); return { held, cv: sd / mean }; };
     const interpM = metr(0), rawM = metr(1);
     report.smooth = { frames: sm.length, interpolated: interpM, rawNewestPacket: rawM };
-    check('smooth scope: interpolated beam moves on (almost) every frame, unlike the raw newest packet', sm.length > 100 && interpM.held < 0.05 && interpM.held < rawM.held && interpM.cv < rawM.cv,
+    check('smooth scope: the spring-smoothed beam moves on (almost) every frame, unlike the raw newest packet', sm.length > 100 && interpM.held < 0.05 && interpM.held < rawM.held && interpM.cv < rawM.cv,
       `${sm.length} frames; held frames ${(interpM.held * 100).toFixed(1)}% vs raw ${(rawM.held * 100).toFixed(1)}%; per-frame step variation (CV) ${interpM.cv.toFixed(2)} vs raw ${rawM.cv.toFixed(2)}`);
 
     // ---- souls: a soul in the beam, then banish it ----
@@ -415,6 +420,78 @@ async function main() {
         `lit ${w1.lit}; moved ${w2 ? Math.hypot(w2.x - w1.x, w2.y - w1.y).toFixed(3) : 'gone'}`);
       gunSim.setAim(0.5, 0.5);
     } else check('widow: emerged', false);
+
+    // ---- Step 6: reticle states (screenshots), settings, lag compensation, ghost pixels ----
+    await b.eval(`window.__gl.clearSouls(); window.__gl.reticleClock(null); true`);
+    gunSim.setAim(0.5, 0.62);
+    await sleep(600);
+    const ringMax = `(() => { const s = window.__gl.shown(); if (!s) return null; const c = document.getElementById('scene'), x = c.getContext('2d');
+      const r = 0.012 * c.height * window.__gl.reticle().size, cx = Math.round(s.x * c.width + r), cy = Math.round(s.y * c.height);
+      const d = x.getImageData(cx - 3, cy - 3, 7, 7).data; let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i]); return m; })()`;
+    const onPx = await b.eval(ringMax);
+    await b.screenshot('reticle-valid.png');
+    await b.key('Escape');
+    await b.waitFor(`(() => { const l = document.getElementById('ledger'); return !l.hidden && l.classList.contains('open') && getComputedStyle(l).transform === 'matrix(1, 0, 0, 1, 0, 0)'; })()`, 3000);
+    await b.clickSelector('#ledger-reticle');
+    await sleep(200);
+    const offPx = await b.eval(ringMax);
+    const savedOff = await b.eval(`window.__gl.save().settings.reticle`);
+    await b.clickSelector('#ledger-reticle');
+    const savedOn = await b.eval(`window.__gl.save().settings.reticle`);
+    await b.clickSelector('#btn-ledger-close');
+    await b.waitFor(`document.getElementById('ledger').hidden`, 3000);
+    check('reticle: amber ring at the smoothed aim; the setting turns it off and on and is remembered', onPx - offPx > 25 && savedOff === false && savedOn === true,
+      `ring red channel max ${onPx} on vs ${offPx} off; saved off=${savedOff} on=${savedOn} (screenshot reticle-valid.png)`);
+    // hot: a lit, hittable soul under the reticle
+    const sh = await b.eval(`window.__gl.spawnAt('shade', 0.5, 0.5)`);
+    gunSim.setAim(sh.x, sh.y);
+    const hot = await b.waitFor(`window.__gl.reticle().hot === true`, 3000, 50);
+    await b.screenshot('reticle-hot.png');
+    check('reticle: turns phosphor and tightens over a lit, hittable soul (screenshot reticle-hot.png)', hot === true);
+    // shot pulse at the registered point, then the hit marker
+    const cur = await b.eval(`window.__gl.souls().find((q) => q.type === 'shade') || null`);
+    gunSim.shoot(cur.x, cur.y);
+    await b.waitFor(`window.__gl.reticle().shots >= 1`, 2000, 20);
+    await b.eval(`window.__gl.reticleClock(70)`); await sleep(120);
+    await b.screenshot('reticle-pulse.png');
+    await b.eval(`window.__gl.reticleClock(150 + 120)`); await sleep(120);
+    await b.screenshot('reticle-hit-marker.png');
+    const comp1 = await b.eval(`window.__gl.comp()`);
+    // a miss at an empty spot
+    await b.eval(`window.__gl.reticleClock(null); window.__gl.clearSouls(); true`);
+    gunSim.setAim(0.5, 0.62); await sleep(300);
+    gunSim.shoot(0.5, 0.62);
+    await b.waitFor(`window.__gl.reticle().shots >= 2`, 2000, 20);
+    await b.eval(`window.__gl.reticleClock(150 + 120)`); await sleep(120);
+    await b.screenshot('reticle-miss-marker.png');
+    await b.eval(`window.__gl.reticleClock(null)`);
+    check('reticle: a shot pulses at the registered point, then leaves a hit / miss marker (screenshots reticle-pulse, -hit-marker, -miss-marker)',
+      (await b.eval(`window.__gl.reticle().shots`)) >= 2);
+    check('lag comp: a phone game shot rewinds within 0..250 ms (one-way from measured peer RTT + display delay)',
+      comp1.rewind >= 0 && comp1.rewind <= 250 && comp1.histFrames > 10,
+      `rewind ${comp1.rewind.toFixed(1)} ms = one-way ${comp1.oneWay.toFixed(1)} + display ${comp1.display.toFixed(1)}; peer rtt ${comp1.peerRtt != null ? comp1.peerRtt.toFixed(1) + ' ms (synthetic gun, localhost relay)' : 'NOT MEASURED'}; history ${comp1.histFrames} frames`);
+    report.lagComp = comp1;
+    // AIM LOST: no reticle, only the AIM LOST notice
+    gunSim.setAim(-1, -1);
+    const lostOk = await b.waitFor(`window.__gl.shown() === null && !document.getElementById('aim-lost').hidden`, 2000, 50);
+    await sleep(150);
+    await b.screenshot('reticle-aimlost.png');
+    check('reticle: AIM LOST draws no reticle (never a stale position), only the AIM LOST notice (screenshot reticle-aimlost.png)', lostOk === true);
+    // zero ghost pixels outside the beam (reduce effects: no grain/flicker, so frames are exact)
+    await b.key('r');
+    await b.eval(`window.__gl.clearSouls(); true`);
+    gunSim.setAim(0.22, 0.5); await sleep(700);
+    const region = `(() => { const c = document.getElementById('scene'), x = c.getContext('2d'); const W = c.width, H = c.height;
+      return Array.from(x.getImageData(Math.round(0.85 * W - 0.12 * H), Math.round(0.5 * H - 0.12 * H), Math.round(0.24 * H), Math.round(0.24 * H)).data); })()`;
+    const before = await b.eval(region);
+    const far = await b.eval(`window.__gl.spawnAt('wisp', 0.85, 0.5)`);
+    await sleep(250);
+    const withGhost = await b.eval(region);
+    let maxDiff = 0; for (let i = 0; i < before.length; i++) if (i % 4 !== 3) maxDiff = Math.max(maxDiff, Math.abs(before[i] - withGhost[i]));
+    await b.key('r');
+    await b.eval(`window.__gl.clearSouls(); true`);
+    gunSim.setAim(0.5, 0.5);
+    check('reticle on: zero ghost pixels outside the beam (a far Wisp changes no pixel)', far && maxDiff <= 2, `max channel difference ${maxDiff} in the Wisp's region (beam far away)`);
     const oil1 = await b.eval(`Number(document.getElementById('oil-bar').getAttribute('aria-valuenow'))`);
     await b.key('Escape');
     await b.waitFor(`(() => { const l = document.getElementById('ledger'); return !l.hidden && l.classList.contains('open') && getComputedStyle(l).transform === 'matrix(1, 0, 0, 1, 0, 0)'; })()`, 3000);
@@ -458,6 +535,9 @@ async function main() {
     await hostC.send('Page.navigate', { url: `${BASE}/?e2e=1` });
     // tabs A and B still hold their rooms, so hostC ends up with a fresh one: wait for it
     const room2 = await hostC.waitFor(`(() => { const c = document.getElementById('room-code').textContent; return /^[A-Z0-9]{6}$/.test(c) && ![${JSON.stringify(report.roomA)}, ${JSON.stringify(roomB)}].includes(c) ? c : null; })()`, 10000);
+    await sleep(1500);
+    const offers0 = await hostC.eval(`window.__gl.offers()`);
+    check('transport: the host made no WebRTC offer while no gun was in the room', offers0 === 0, `offers before the gun joined: ${offers0}`);
     const gun = await newPage(browser, 412, 915, true);
     collectErrors(gun, 'gun', errors);
     await gun.send('Browser.grantPermissions', { permissions: ['videoCapture'], origin: BASE }).catch(() => {});
@@ -468,7 +548,7 @@ async function main() {
     await gun.clickSelector('#begin');
     await sleep(2500);
     const tap = await gun.eval(`(() => { const out = [];
-      for (const id of ['btn-hires', 'btn-phoneview', 'btn-debug', 'btn-rot', 'camera-select', 'trigger']) {
+      for (const id of ['btn-hires', 'btn-phoneview', 'btn-debug', 'btn-copy', 'btn-rot', 'camera-select', 'trigger']) {
         const el = document.getElementById(id); const b = el.getBoundingClientRect();
         const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
         if (!(top === el || el.contains(top))) out.push(id + ' covered by ' + (top ? (top.id || top.className) : 'nothing'));
@@ -489,8 +569,60 @@ async function main() {
     const pv = await gun.eval(`(() => { const c = document.getElementById('phone-view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       let other = 0; for (let i = 0; i < d.length; i += 4) { const blk = d[i] === 0 && d[i+1] === 0 && d[i+2] === 0; const amber = d[i] === 232 && d[i+1] === 169 && d[i+2] === 75; if (!blk && !amber) other++; } return other; })()`);
     check('privacy: phone view fails closed (black + crosshair only)', pv === 0, `${pv} camera-derived pixels`);
+    const xh = await gun.eval(`(() => { const c = document.getElementById('phone-view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 232 && d[i+1] === 169 && d[i+2] === 75) n++; return n; })()`);
+    check('phone view: the fixed centre crosshair exists (raw camera never shown)', xh > 0, `${xh} crosshair pixels`);
+    await gun.clickSelector('#btn-phoneview');
+    // live tracking hint from real measurements (the fake camera shows no seals)
+    const hint = await gun.waitFor(`(() => { const h = document.getElementById('track-hint'), t = document.getElementById('trigger');
+      if (h.hidden || !h.textContent.trim()) return null; const a = h.getBoundingClientRect(), b = t.getBoundingClientRect();
+      const overlap = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      return { text: h.textContent.trim(), pe: getComputedStyle(h).pointerEvents, overlap }; })()`, 4000, 100);
+    check('gun hints: plain-language hint from measurements; never takes taps, never covers the trigger', hint && hint.pe === 'none' && !hint.overlap, JSON.stringify(hint));
+    // copy debug text (one tap)
+    await gun.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: BASE }).catch(() => {});
+    await gun.clickSelector('#btn-copy');
+    const copied = await gun.waitFor(`document.getElementById('btn-copy').textContent === 'Copied'`, 3000, 50);
+    check('gun: "Copy debug text" copies the debug text in one tap', copied === true);
+    // a shot on pointerdown gets the host's verdict; its round trip is measured
+    await hostC.clickSelector('#btn-light');
+    await hostC.waitFor(`document.body.dataset.screen === 'notice'`, 3000);
+    await hostC.clickSelector('#btn-notice-ok');
+    await hostC.waitFor(`document.body.dataset.screen === 'play'`, 4000);
+    await sleep(300);
+    await gun.clickSelector('#trigger');
+    const verdict = await gun.waitFor(`/HIT|MISS/.test(document.getElementById('aim-lost').textContent) ? document.getElementById('aim-lost').textContent : null`, 3000, 10);
+    await sleep(400);   // still readable 400 ms later (not overwritten by the next camera frame)
+    const verdictHeld = await gun.eval(`/HIT|MISS/.test(document.getElementById('aim-lost').textContent)`);
+    await gun.clickSelector('#btn-debug'); await sleep(1200);
+    const g2 = await gun.eval(`document.getElementById('debug').innerText`);
+    const shotRtt = (g2.match(/last shot round trip: ([\d.]+) ms/) || [])[1];
+    const peerP2P = (g2.match(/peer rtt \(median of last (\d+)\): ([\d.]+) ms/) || []).slice(1);
+    check('gun: pointerdown shot -> host verdict (HIT/MISS) on the phone, held >= 400 ms; shot round trip measured', !!verdict && verdictHeld === true && !!shotRtt,
+      `verdict ${verdict} (held ${verdictHeld}); last shot round trip ${shotRtt} ms (P2P, localhost, headless: NOT a real-phone figure)`);
+    check('gun debug: seals, seal px, hamming, capture, dictionary, fps, detection, transport + peer rtt', ['seals:', 'smallest seal:', 'camera:', 'dictionary:', 'tracking fps:', 'detection ms:', 'transport:', 'peer rtt'].every((k) => g2.includes(k)), g2.split('\n').slice(0, 10).join(' | '));
+    report.rtt = { p2pPeerMedianMs: peerP2P[1] ? Number(peerP2P[1]) : null, p2pSamples: peerP2P[0] ? Number(peerP2P[0]) : 0, shotRttMs: shotRtt ? Number(shotRtt) : null };
+    await gun.clickSelector('#btn-debug');
     check('no console errors or exceptions on any page', errors.length === 0, errors.length ? errors.join(' | ') : 'none');
-    hostC.close(); gun.close(); browser.close();
+    hostC.close(); gun.close();
+    // ---- RELAY pair (?transport=relay on both) to measure the relay round trip ----
+    {
+      const hostD = await newPage(browser, 1366, 768);
+      await hostD.send('Page.navigate', { url: `${BASE}/?e2e=1&transport=relay` });
+      const room3 = await hostD.waitFor(`(() => { const c = document.getElementById('room-code').textContent; return /^[A-Z0-9]{6}$/.test(c) && ![${JSON.stringify(report.roomA)}, ${JSON.stringify(roomB)}, ${JSON.stringify(room2)}].includes(c) ? c : null; })()`, 10000);
+      const gun2 = await newPage(browser, 412, 915, true);
+      await gun2.send('Browser.grantPermissions', { permissions: ['videoCapture'], origin: BASE }).catch(() => {});
+      await gun2.send('Page.navigate', { url: `${BASE}/gun?room=${room3}&transport=relay` });
+      await gun2.waitFor(`typeof document.getElementById('begin').onclick === 'function'`, 8000, 50);
+      await gun2.clickSelector('#begin');
+      await sleep(7000);
+      const rr = await hostD.eval(`({ mode: window.__gl.transport(), ...window.__gl.comp(), offers: window.__gl.offers() })`);
+      report.rtt.relayPeerMedianMs = rr.peerRtt; report.rtt.relaySamples = rr.peerSamples;
+      check('transport: ?transport=relay forces RELAY (no offer) and the relay round trip is measured', rr.mode === 'RELAY' && rr.offers === 0 && rr.peerRtt != null,
+        `mode ${rr.mode}, offers ${rr.offers}, relay peer rtt median ${rr.peerRtt != null ? rr.peerRtt.toFixed(1) : 'NOT MEASURED'} ms over ${rr.peerSamples} pings; P2P peer rtt median ${report.rtt.p2pPeerMedianMs} ms over ${report.rtt.p2pSamples} (both localhost, headless)`);
+      hostD.close(); gun2.close();
+    }
+    browser.close();
   } catch (e) {
     check('e2e harness completed', false, String(e && e.stack || e));
   } finally {

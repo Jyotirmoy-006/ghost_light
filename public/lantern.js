@@ -44,9 +44,10 @@ export class LanternRoom {
     return events;
   }
 
-  // Returns {type:'banish'|'hurt'|'miss', soul?, points?, oil?}
-  shoot(aim) {
-    const r = this.field.shoot(aim);
+  // Returns {type:'banish'|'hurt'|'miss', soul?, points?, oil?, rewound?}
+  // past: lag-compensated positions (game mode only), see shared/lag-comp.js
+  shoot(aim, past = null) {
+    const r = this.field.shoot(aim, past);
     if (r.type === 'banish') this.audio.cry(r.soul.type);
     else if (r.type === 'hurt') this.audio.moan();
     else this.audio.click();

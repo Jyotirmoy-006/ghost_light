@@ -44,6 +44,14 @@ lantern beam. Ghosts are visible only inside the beam.
   is local (localStorage); no accounts, no payments, no analytics. Untouchable: the same
   list as Step 4; the Calibrate trial stays fixed-size with no aim assist.
 - Selling: no payment code is added without the user's explicit approval.
+- Step 6 (current): FEATURE FREEZE. Feel and feedback only, from real-phone user feedback
+  ("choppy", "hard to land hits without a crosshair", "sometimes lag"): a render-only spring
+  smoother, One Euro parameters chosen from a measured table, offers only when a gun
+  exists, peer round-trip measurement, live tracking hints and a copyable debug text on the
+  phone, a laptop reticle with shot markers, phone trigger feedback, and game-mode lag
+  compensation (ghost rewind, clamped 0–250 ms). No new gameplay, screens, progression or
+  art. Untouchable: tracking maths, aim-history rules, protocol validation, the trial's
+  hit-testing and exports.
 
 ## Concept
 The player is alone in a dead house with an oil lantern. The four corner seals are wards

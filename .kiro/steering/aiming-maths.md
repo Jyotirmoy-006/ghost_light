@@ -72,6 +72,17 @@ fileMatchPattern: "shared/**"
   (x_norm * aspect, y_norm), target centre likewise; hit iff Euclidean distance ≤ radius
   (7.5% of viewport height, in height units). Radius never depends on width.
 
+## Render smoothing, reticle, lag compensation (game mode)
+- The laptop renders the beam and reticle from a critically damped spring toward the latest
+  valid aim (smoothing time 60–90 ms) with ≤ 50 ms velocity extrapolation clamped to the
+  viewport; reset on AIM LOST, stale (> 250 ms) or jumps > 0.25. Render-only.
+- The reticle is the player's pointer (visible outside the beam) but never reveals a ghost:
+  it changes colour only for a LIT, hittable ghost. AIM LOST = no reticle.
+- Lag compensation applies to GAME shots only: the shot's aim is tested against each ghost
+  now AND at (now − rewind), rewind = one-way delay (median of last 10 peer RTTs / 2, or 0)
+  + render display delay, clamped to [0, 250] ms. The calibration trial is never
+  compensated and keeps its fixed targets, hit radius and exports.
+
 ## Privacy mask (phone display)
 - The phone must never display raw camera frames. The only renderable camera-derived pixels
   are those inside the detected screen quadrilateral from the SAME frame's solution,

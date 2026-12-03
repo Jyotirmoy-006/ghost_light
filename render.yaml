@@ -7,3 +7,7 @@ services:
     startCommand: npm start
     healthCheckPath: /health
     autoDeploy: true
+    # Step 6 (R102): closer to the target users. Render applies a region only when the
+    # service is created from the blueprint; an existing service must be recreated (or
+    # moved in the dashboard) and redeployed for this to take effect.
+    region: singapore

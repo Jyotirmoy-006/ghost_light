@@ -68,6 +68,11 @@ bottom-centre, all between the seals) → Game over ("The lantern goes out", sta
 it again / Menu). The ledger menu slides down from the top edge inside the centre column,
 away from the seals.
 
+## Reticle (Step 6)
+Thin amber (lantern) ring with four ticks; phosphor when over a lit soul; shot markers
+phosphor for a hit, dim bone for a miss (never blood red: misses are not danger). Drawn on
+the scene canvas, under the seals; Reduce effects removes its pulses.
+
 ## Accessibility (mandatory)
 Warning before play; Mute and Reduce effects reachable from every screen (buttons, and
 keys M / R); visible keyboard focus; ARIA labels; readable contrast; all text selectable;

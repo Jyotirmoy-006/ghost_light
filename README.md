@@ -96,11 +96,32 @@ of motes. Sizes above are Nightmare; Easy souls are 1.75x larger, Normal 1.3x.
   offline in mouse mode; pairing a phone always needs the network. The service worker is
   network-first, so a new deploy shows on the next load.
 
-### Smooth scope
-The laptop draws the phone's aim through snapshot interpolation: about 30–120 ms behind the
-newest packet, adapted to packet rate and jitter, with at most 60 ms of extrapolation. After
-250 ms without packets the beam shows AIM LOST. This is visual only. Shots still use the
-phone's own aim history (touch time − 80 ms, max age 200 ms), so scoring is unchanged.
+### Smooth scope, reticle and feedback (Step 6)
+- The laptop draws the beam and a **reticle** from a critically damped spring that follows
+  the newest phone aim (`public/aim-smoother.js`: 75 ms smoothing, 40 ms velocity
+  extrapolation, at most 50 ms). After 250 ms without a valid packet, or on AIM LOST, there
+  is no reticle and AIM LOST shows. This is visual only. Shots still use the phone's own aim
+  history (touch time − 80 ms, max age 200 ms).
+- Reticle: amber ring with four ticks; phosphor and tighter over a lit soul; each shot
+  pulses at the point the shot registered, then leaves a marker (phosphor hit, bone miss).
+  Settings → Reticle on/off and Reticle size (remembered). Shown in Calibrate too; the
+  trial's targets and scoring are unchanged and there is no aim assist.
+- Phone: the trigger fires on touch-down, vibrates 15 ms where supported, pulses at once,
+  and shows HIT / MISS with a short tone when the laptop answers. Debug shows that shot's
+  round trip.
+- Phone hints, computed from the live detection: no seals, only one seal ("face the screen /
+  reduce glare"), seals under 31 camera px ("Move closer"), detection over 60 ms ("Slow:
+  try standard resolution"). **Copy debug text** copies the debug overlay (seals with ids,
+  pixel size and hamming, camera, dictionary, FPS, detection time, transport, round trips)
+  so it can be pasted into a chat.
+- Lag compensation (game only): the laptop keeps 600 ms of ghost positions; a phone shot
+  hits a ghost where it is now OR where it was (one-way delay from the median of the last 10
+  measured round trips / 2, plus the 35 ms display delay), at most 250 ms back.
+- One Euro parameters (0.2, 22) were chosen from a synthetic table
+  (`node test/helpers/motion-paths.js`): rest RMS jitter 0.641e-3 vs 0.655e-3 for Step 4's
+  (0.6, 15), motion lag (pan + flick) 9.03e-3 vs 11.21e-3.
+- Transport: the laptop no longer offers WebRTC into an empty room. It says hello; the
+  phone asks for an offer. Round trips are measured host↔phone over the live path.
 The phone schedules detection per camera frame (`requestVideoFrameCallback`), reads frames
 back inside the worker where supported, and sends aim up to about 60 Hz.
 
@@ -215,6 +236,10 @@ No payment, account or analytics code is in the game. What the research found:
   would need a short clip of it working on a real phone, and that has not been recorded yet.
 
 ## Deploy (GitHub + Render free plan)
+
+**Region:** `render.yaml` now asks for `region: singapore`. Render sets a region when a
+service is created, so the existing service must be recreated from the blueprint (or a new
+service made in Singapore) and redeployed. Pushing the change alone does not move it.
 
 1. **Push to GitHub.** Create an empty public repo (no README/licence, so nothing to merge),
    e.g. `https://github.com/Jyotirmoy-006/ghost_light`, then in this folder:

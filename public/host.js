@@ -17,6 +17,10 @@ import { AimInterp } from '../shared/aim-interp.js';
 import { FlashLimiter } from '../shared/flash-limit.js';
 import { SoulRenderer } from './souls-render.js';
 import { loadTextures } from './room.js';
+import { AimSmoother } from './aim-smoother.js';
+import { Reticle } from './reticle.js';
+import { GhostHistory, rewindMs, oneWayFromRtts } from '../shared/lag-comp.js';
+import { RETICLE_SIZE_MIN, RETICLE_SIZE_MAX } from '../shared/progress.js';
 import { Hints } from './hints.js';
 import { OIL_DEFAULTS } from '../shared/oil.js';
 import { GameRun, DAWN_OIL, WICK_OIL } from '../shared/run.js';
@@ -56,7 +60,11 @@ const trial = new Trial();
 const room = new Room();
 const effects = new Effects();
 const souls = new SoulRenderer();
-const interp = new AimInterp();      // smooth phone aim on the laptop (visual only)
+const interp = new AimInterp();      // Step 4 interpolation: kept for diagnostics, no longer the beam's source
+const smoother = new AimSmoother();  // Step 6 (R98): the beam + reticle render from this (visual only)
+const reticle = new Reticle();       // Step 6 (R105–R107)
+const ghostHist = new GhostHistory(); // Step 6 (R110): ~600 ms of per-frame ghost positions
+let lastComp = { rewind: 0, oneWay: 0, display: 0, rewound: false };
 const glints = new FlashLimiter();   // <= 3 bright glints per second
 let glintUntil = 0;
 let candleRect = null;
@@ -246,6 +254,7 @@ function onGunMessage(msg) {
   if (msg.type === 'aim') {
     lastPhoneAim = { x: msg.x, y: msg.y, at: now };
     interp.push(msg.t, msg.x, msg.y, now);
+    if (msg.x < 0 || msg.y < 0) smoother.lost(); else smoother.push(msg.x, msg.y, now);
     phoneStats = { markers: msg.markers, fps: Math.round(msg.fps), lost: msg.lost, transport: transport.mode, rtt: transport.rtt };
   } else if (msg.type === 'shot') {
     processShot({ x: msg.x, y: msg.y, lost: msg.lost === true }, 'phone');
@@ -264,12 +273,33 @@ function sendMode() {
 // ---------------------------------------------------------------- aim + shots
 function activeAim(now = performance.now()) {
   if (vis.paired) {
-    // paired: the phone's aim, drawn through the interpolation buffer (null = AIM LOST)
-    return interp.sample(now);
+    // paired: the phone's aim through the render-only spring smoother (null = AIM LOST)
+    return smoother.sample(now);
   }
   return mouseShutter ? null : mouseAim;
 }
-function aimLostNow(now) { return vis.paired && !interp.sample(now); }
+function aimLostNow(now) { return vis.paired && !smoother.sample(now); }
+
+// Lag compensation for a GAME shot (R110): where each soul was `rewind` ms ago.
+// Mouse shots have no network or smoothing delay: rewind 0 (= the uncompensated result).
+function compensatedPast(source, now) {
+  if (source !== 'phone') { lastComp = { rewind: 0, oneWay: 0, display: 0, rewound: false }; return null; }
+  const oneWay = oneWayFromRtts(transport ? transport.peerRtts : []);
+  const display = smoother.displayDelayMs();
+  const rewind = rewindMs(oneWay, display);
+  lastComp = { rewind, oneWay, display, rewound: false };
+  return rewind > 0 ? ghostHist.positionsAt(now - rewind) : null;
+}
+
+// A lit, hittable soul under the reticle (never reveals an unlit ghost).
+function hotUnder(aim) {
+  if (!aim) return false;
+  for (const s of lantern.field.souls) {
+    if (!s.lit || s.state === 'banishing' || s.state === 'gone' || s.alpha < 0.5 || s.blink > 0) continue;
+    if (Math.hypot((aim.x - s.x) * aspect, aim.y - s.y) <= s.r) return true;
+  }
+  return false;
+}
 
 function processShot(shot, source) {
   if (mode === 'zero') {
@@ -284,7 +314,9 @@ function processShot(shot, source) {
   if (screen === 'play' && !menuOpen && run && run.phase === 'night') {
     game.shots++;
     const now = performance.now();
-    const r = lantern.shoot(aim);
+    const r = lantern.shoot(aim, compensatedPast(source, now));
+    lastComp.rewound = !!r.rewound;
+    reticle.shot(aim, r.type !== 'miss', now);
     if (r.type === 'miss') {
       const m = run.miss();
       if (m.broken && aim) souls.popText(aim.x, aim.y, 'chain lost', 'lost');
@@ -315,6 +347,7 @@ function processShot(shot, source) {
   } else if (screen === 'calibrate' && mode === 'trial') {
     // ---- calibration test: the existing scored trial, unchanged ----
     const r = trial.record({ x: aim ? aim.x : NaN, y: aim ? aim.y : NaN, lost }, aspect, phoneStats);
+    if (r.counted) reticle.shot(lost ? null : aim, r.hit, performance.now()); // visual only
     if (r.counted) {
       if (transport) {
         const c = trial.current();
@@ -395,6 +428,7 @@ function beginNight() {
   const m = run.mods();
   oilOpts = { ...OIL_DEFAULTS, drainPerSec: OIL_DEFAULTS.drainPerSec * m.drain, refillPerSec: OIL_DEFAULTS.refillPerSec * m.refill };
   beamMul = m.beam;
+  ghostHist.clear();
   lantern.field.startNight(run.plan, {
     size: m.size, speed: m.speed, flee: m.flee, snuff: m.snuff, banishOil: m.banishOil,
     spawnGap: m.spawnGap, lurkerSpeed: m.lurkerSpeed, shadeHp: m.shadeHp, widowHp: m.widowHp,
@@ -615,6 +649,17 @@ function bindControls() {
   $('volume').value = String(Math.round(save.settings.volume * 100));
   $('volume').oninput = (e) => { save.settings.volume = Number(e.target.value) / 100; audio.setVolume(save.settings.volume); };
   $('volume').onchange = () => persist();
+  // reticle (R107): on/off + size, remembered
+  reticle.enabled = save.settings.reticle;
+  reticle.size = save.settings.reticleSize;
+  $('ledger-reticle').checked = reticle.enabled;
+  $('reticle-size').value = String(Math.round(reticle.size * 100));
+  $('ledger-reticle').onchange = (e) => { reticle.enabled = e.target.checked; save.settings.reticle = reticle.enabled; persist(); };
+  $('reticle-size').oninput = (e) => {
+    reticle.size = Math.min(RETICLE_SIZE_MAX, Math.max(RETICLE_SIZE_MIN, Number(e.target.value) / 100));
+    save.settings.reticleSize = reticle.size;
+  };
+  $('reticle-size').onchange = () => persist();
   $('btn-reset').onclick = () => {
     if (!confirm('Erase all embers, upgrades, omens, the Journal and best scores? Settings are kept.')) return;
     const settings = save.settings;
@@ -708,6 +753,7 @@ function updateDebug() {
     `ambient luminance ${room.ambientLuminance != null ? room.ambientLuminance.toFixed(3) : '?'}`,
     `oil ${(oil.level * 100).toFixed(1)}%  souls ${game.souls}`,
     `quality ${governor.settings.label} (auto)  textures ${room.textures ? 'CC0 photo' : 'code-drawn'}`,
+    `peer rtt ${transport && transport.peerRtt != null ? transport.peerRtt.toFixed(1) + ' ms (median of ' + transport.peerRtts.length + ')' : 'NOT MEASURED'}  last shot rewind ${lastComp.rewind.toFixed(0)} ms (one-way ${lastComp.oneWay.toFixed(0)} + display ${lastComp.display.toFixed(0)})${lastComp.rewound ? ' hit via rewind' : ''}`,
     run ? `run ${run.diff.label}${run.daily ? ' daily' : ''}  night ${run.night} ${run.phase}  chain ${run.chain} x${run.multiplier()}  charms ${run.charms.length}` : 'no run',
     vis.paired ? `phone ${phoneStats.transport} ${phoneStats.fps}fps markers ${phoneStats.markers} lost ${phoneStats.lost} rtt ${phoneStats.rtt != null ? phoneStats.rtt | 0 : '?'}ms` : 'mouse mode (no gun paired)',
     `dictionary ${DICTIONARY}`,
@@ -752,6 +798,7 @@ function frame(t) {
         firstLit = true; hints.done('find'); hints.offer('strike', inputMode(), 6000);
       }
       souls.update(simDt, lantern.field);
+      ghostHist.record(t0, lantern.field.souls);        // R110: per-frame positions for the rewind
       if (oil.gameOver) {
         if (run.useSecondWick()) { oil = createOil(WICK_OIL); toast('The second wick catches'); audio.bell(); }
         else gameOver();
@@ -778,6 +825,7 @@ function frame(t) {
     }
     if (mode === 'zero') renderZero();
     effects.draw(sctx, paused ? 0 : dt, { reduce: reduceEffects, proximity: lantern.proximity, grain: governor.settings.grain });
+    reticle.draw(sctx, W, H, shown, { hot: hotUnder(shown), reduce: reduceEffects, t: t0 }); // above effects, under the seals
     updateHud(t0);
   } else {
     // title / notice / pairing / game over: the dim room, a candle on the title card
@@ -837,12 +885,8 @@ function renderTrial(aim) {
     sctx.arc(tx, ty, rPx * 0.12, 0, Math.PI * 2);
     sctx.fillStyle = '#8c1c1c';
     sctx.fill();
-    if (aim) {
-      sctx.beginPath();
-      sctx.arc(aim.x * W, aim.y * H, 4, 0, Math.PI * 2);
-      sctx.fillStyle = '#f0b45a';
-      sctx.fill();
-    }
+    // the player's reticle (visual only: the visible target is still the hit area, no assist)
+    reticle.draw(sctx, W, H, aim, { hot: false, reduce: reduceEffects });
   } else {
     sctx.fillText('Calibration test: select a block', W / 2, H / 2);
   }
@@ -881,7 +925,15 @@ if (new URLSearchParams(location.search).has('e2e')) {
     clearNight: () => { if (run && run.phase === 'night') { run.nightBanished = run.plan.quota; run.widowDown = true; pendingDawn = performance.now(); } return true; },
     save: () => JSON.parse(JSON.stringify(save)),
     textures: () => !!room.textures, quality: () => governor.settings.label,
+    // Step 6: reticle + lag compensation (read-only, plus a frozen fx clock for screenshots)
+    // freeze the reticle fx at `ageMs` after the last registered shot (null = live)
+    reticleClock: (ageMs) => { const s = reticle.shots.at(-1); reticle.clock = ageMs == null || !s ? null : s.at + ageMs; return reticle.clock; },
+    reticle: () => ({ enabled: reticle.enabled, size: reticle.size, shots: reticle.shots.length, hot: hotUnder(lastShown) }),
+    comp: () => ({ ...lastComp, peerRtt: transport ? transport.peerRtt : null, peerSamples: transport ? transport.peerRtts.length : 0, histFrames: ghostHist.size }),
+    offers: () => (transport ? transport.offersMade : 0),
     spawn: (type) => { const s = lantern.field.spawn(type); return s && { x: s.x, y: s.y }; },
+    clearSouls: () => { lantern.field.souls = []; lantern.field.spawnTimer = 1e9; return true; },   // no new spawns until the next night
+    spawnAt: (type, x, y) => { const s = lantern.field.spawn(type); if (!s) return null; s.x = x; s.y = y; s.alpha = 1; s.state = 'drift'; s.t = 0; return { id: s.id, x: s.x, y: s.y }; },
   };
 }
 // ---------------------------------------------------------------- boot

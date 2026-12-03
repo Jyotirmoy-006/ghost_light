@@ -73,9 +73,11 @@ export function defaultSave() {
     bestNight: 0,
     daily: { date: '', best: 0 },
     hints: {},
-    settings: { difficulty: DEFAULT_DIFFICULTY, volume: 0.8 },
+    settings: { difficulty: DEFAULT_DIFFICULTY, volume: 0.8, reticle: true, reticleSize: 1 },
   };
 }
+export const RETICLE_SIZE_MIN = 0.5;
+export const RETICLE_SIZE_MAX = 2;
 
 function clampInt(v, lo, hi) {
   const n = Math.floor(Number(v));
@@ -108,6 +110,9 @@ export function repairSave(raw) {
     if (Object.prototype.hasOwnProperty.call(DIFFICULTIES, src.settings.difficulty)) s.settings.difficulty = src.settings.difficulty;
     const v = Number(src.settings.volume);
     if (Number.isFinite(v)) s.settings.volume = Math.min(1, Math.max(0, v));
+    if (typeof src.settings.reticle === 'boolean') s.settings.reticle = src.settings.reticle;
+    const rs = Number(src.settings.reticleSize);
+    if (src.settings.reticleSize != null && Number.isFinite(rs)) s.settings.reticleSize = Math.min(RETICLE_SIZE_MAX, Math.max(RETICLE_SIZE_MIN, rs));
   }
   return s;
 }

@@ -3,16 +3,16 @@
 // mouse mode. Never touches /api/room, /health or WebSocket traffic, and never caches camera
 // data (none is ever requested over the network).
 
-const CACHE = 'ghost-light-v1';
+const CACHE = 'ghost-light-v2';
 // The host page and its full ES-module graph (modules load before this worker takes
 // control, so they must be precached for an offline boot). Keep in sync with host.js
 // imports; the e2e offline check fails if one is missing.
 const PRECACHE = [
   '/', '/index.html', '/styles.css', '/manifest.webmanifest',
   '/host.js', '/audio.js', '/effects.js', '/hints.js', '/lantern.js', '/room.js', '/screens.js',
-  '/souls-render.js', '/transport.js', '/trial.js',
+  '/souls-render.js', '/transport.js', '/trial.js', '/aim-smoother.js', '/reticle.js',
   '/shared/aim-interp.js', '/shared/charms.js', '/shared/contrast.js', '/shared/difficulty.js',
-  '/shared/flash-limit.js', '/shared/hit-test.js', '/shared/oil.js', '/shared/plaque.js',
+  '/shared/flash-limit.js', '/shared/hit-test.js', '/shared/lag-comp.js', '/shared/oil.js', '/shared/plaque.js',
   '/shared/progress.js', '/shared/protocol.js', '/shared/quality.js', '/shared/rng.js', '/shared/run.js',
   '/shared/seal-visibility.js', '/shared/seals.js', '/shared/souls.js', '/shared/ui-layout.js',
   '/api/marker-codes.js',   // offline fallback only (matched ignoring the query); mouse mode draws no seals

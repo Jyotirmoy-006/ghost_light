@@ -32,6 +32,11 @@ inclusion: always
 /shared/progress.js       versioned local save: embers, workshop, journal, omens (pure)
 /shared/quality.js        automatic quality governor (pure)
 /public/souls-render.js   soul art, particles, dust, floating text (cached sprites)
+/public/aim-smoother.js   render-only critically damped spring + bounded extrapolation (Step 6)
+/public/reticle.js        laptop reticle + shot pulse/markers (Step 6)
+/shared/tracking-hints.js plain-language phone tracking hints from measurements (pure, Step 6)
+/shared/lag-comp.js       ghost position history, rewind clamp, one-way delay estimate (pure, Step 6)
+/test/helpers/motion-paths.js  synthetic slow pan / fast flick / rest paths for One Euro tuning
 /public/hints.js          first-run hints (DOM)
 /public/textures/         CC0 Poly Haven textures, resized to 512 px (credits in THIRD_PARTY_NOTICES.md)
 /public/manifest.webmanifest, /public/sw.js, /public/icons/   installable host (PWA)

@@ -18,6 +18,13 @@ camera image, and say nothing about how tracking performs on a real phone.
 | dawn.png | Dawn after a cleared night, 3 charm choices, paired | rendered |
 | workshop.png | Workshop (6 upgrades), paired | rendered |
 | journal.png | Journal (souls met, omens), paired | rendered |
+| reticle-valid.png | Reticle at the aim (amber), paired | rendered |
+| reticle-hot.png | Reticle over a lit Shade (phosphor, tightened) | rendered |
+| reticle-pulse.png | Shot pulse at the registered point (frozen at 70 ms) | rendered |
+| reticle-hit-marker.png | Hit marker after the pulse | rendered |
+| reticle-miss-marker.png | Miss marker (dim bone) | rendered |
+| reticle-aimlost.png | AIM LOST: no reticle, only the notice | rendered |
+| reticle-trial.png | Reticle in the calibration trial (mouse mode) | not rendered (mouse mode) |
 | play-mouse.png | Play in mouse mode | not rendered (mouse mode) |
 | ambient-0.06.png / ambient-0.02.png / ambient-0.0066.png | Paired play at three ambient levels (comparison) | rendered |
 

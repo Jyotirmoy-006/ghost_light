@@ -247,16 +247,29 @@ export class SoulField {
     return events;
   }
 
-  // A shot at aim. Returns {type:'banish'|'hurt'|'miss', soul?, points?, oil?}
-  shoot(aim) {
+  // A shot at aim. Returns {type:'banish'|'hurt'|'miss', soul?, points?, oil?, rewound?}
+  // past (Step 6 lag compensation, game mode only): optional Map id -> {x, y} of where each
+  // soul was at the rewound time; a soul is hit if the aim is within its radius NOW or THEN.
+  // Without `past` (or with past == current positions) the result is exactly Step 5's.
+  shoot(aim, past = null) {
     if (!aim || !Number.isFinite(aim.x) || !Number.isFinite(aim.y)) return { type: 'miss' };
-    let best = null, bd = Infinity;
+    let best = null, bd = Infinity, viaPast = false;
     for (const s of this.souls) {
       if (s.state === 'banishing' || s.state === 'gone' || s.alpha < 0.5 || s.blink > 0) continue;
-      const d = dist(aim.x, aim.y, s.x, s.y, this.aspect);
-      if (d <= s.r && d < bd) { best = s; bd = d; }
+      let d = dist(aim.x, aim.y, s.x, s.y, this.aspect), was = false;
+      const p = past && past.get ? past.get(s.id) : null;
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+        const dp = dist(aim.x, aim.y, p.x, p.y, this.aspect);
+        if (dp < d) { d = dp; was = true; }
+      }
+      if (d <= s.r && d < bd) { best = s; bd = d; viaPast = was; }
     }
+    if (best && viaPast) { const r = this._strike(best, aim); r.rewound = true; return r; }
     if (!best) return { type: 'miss' };
+    return this._strike(best, aim);
+  }
+
+  _strike(best, aim) {
     best.hp -= 1;
     if (best.hp > 0) {
       best.hurt = 0.6;

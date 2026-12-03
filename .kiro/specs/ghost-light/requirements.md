@@ -279,5 +279,61 @@ scoring are unchanged. The Calibrate trial keeps its fixed 15% targets and no ai
   headroom; the tier and the frame work time show in the debug overlay. Measured, never
   assumed.
 - R97: The host is installable (web app manifest, icons drawn in code, a network-first
-  service worker that never caches /api, /health or WebSocket traffic) and works offline
+  service worker that never caches /api/room, /health or WebSocket traffic) and works offline
   in mouse mode after one visit.
+
+## Step 6: feel, feedback, transport (FEATURE FREEZE)
+(No new gameplay, screens, progression or art. Tracking maths, aim-history rules, protocol
+validation, and the calibration trial's hit-testing and exports are unchanged. No
+real-phone result is claimed.)
+### Smooth movement
+- R98: `public/aim-smoother.js` (render-only): a critically damped spring toward the latest
+  valid phone aim, smoothing time configurable in 60–90 ms (default 75 ms), plus bounded
+  extrapolation from the filtered velocity (at most 50 ms, clamped to [0,1]). It resets on
+  AIM LOST, on a stale stream (> 250 ms without a valid sample) and on jumps larger than
+  0.25 screen units. The beam renders from the smoothed point at the display rate. It
+  supersedes R72's snapshot interpolation as the render path (aim-interp stays for its
+  tests and is no longer the beam's source). Shot hit-testing never uses it.
+- R99: One Euro PARAMETERS (not code) are chosen from a table measured on synthetic paths
+  (slow pan, fast flick, rest with noise): RMS jitter at rest and lag in motion, old vs
+  candidates. Rule: the lowest total lag whose rest jitter does not exceed the Step 4 value.
+### Transport
+- R100: The host creates an offer only when a gun exists: on joining it sends `rtc`
+  kind "hello" (no offer); a present gun answers with "need-offer"; a gun that joins sends
+  "need-offer" itself. The 5 s relay fallback and `?transport=relay` are kept. No new
+  message type; protocol validation is unchanged.
+- R101: Peer round trip is measured over the live path (P2P or relay) with the existing
+  `ping`/`pong` payloads (1 Hz); the median of the last 10 is exposed. A P2P vs RELAY
+  figure is reported only if measured, otherwise NOT MEASURED.
+- R102: render.yaml sets `region: singapore` (takes effect on the next deploy/recreate).
+### Phone guidance and debug
+- R103: Live plain-language hints on the gun page, computed by a pure function from real
+  measurements: no seals; only 1 seal ("face the screen / reduce glare"); smallest
+  accepted seal side under 31 camera px ("Move closer"); detection slower than 60 ms ("Slow:
+  try standard resolution" when HD is on). Hints never intercept taps or cover the trigger.
+- R104: The gun debug overlay shows seals seen with ids, seal pixel size, hamming, capture
+  resolution, dictionary, tracking FPS, detection ms, transport and peer round trip, and
+  the round trip of the last shot; a "Copy debug text" button copies it as plain text.
+### Reticle (laptop)
+- R105: While aim is valid a reticle (thin amber ring, ~1.2% of viewport height, four short
+  ticks) is drawn at the smoothed aim, visible outside the beam, never revealing a ghost.
+  A lit, hittable ghost under it turns it phosphor and tightens it. AIM LOST draws none.
+- R106: A shot shows a 150 ms ring pulse at the REGISTERED shot point, then a marker there
+  (phosphor hit, dim bone miss) fading over 400 ms. Reduce effects removes the pulse.
+- R107: Settings: reticle on/off and size, remembered. The reticle is drawn on the scene
+  canvas, under the seals layer. It also shows in the calibration trial (no assist).
+### Phone feedback
+- R108: The trigger fires on pointerdown (touch-action none, no tap delay), vibrates 15 ms
+  where supported, pulses locally at once, and shows HIT/MISS with a short tone when the
+  host replies; the measured round trip of that shot shows in debug.
+- R109: Phone view keeps its fixed centre crosshair (already drawn by privacy-mask.js); the
+  raw camera is never displayed.
+### Lag compensation (game mode only; the trial is unchanged)
+- R110: The host keeps ~600 ms of per-frame ghost positions (ring buffer). A game shot is
+  tested against each ghost at (now − rewind) AND now; either hits. rewind = estimated
+  one-way delay (median of the last 10 peer round trips / 2; 0 if none) + render display
+  delay, clamped to [0, 250] ms. The hit radius is the existing game radius (there is no
+  magnetism in this game; none is added).
+- R111 (P18–P22): rewind always in [0, 250]; a null or stale aim never hits; zero delay =
+  old behaviour; deterministic with a seed; a ghost that moved away after the shot time is
+  still hit when the delay is within the clamp, and never beyond it.

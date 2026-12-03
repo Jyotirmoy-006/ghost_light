@@ -10,6 +10,7 @@ import { OneEuro2D, GUN_FILTER } from '../shared/filter.js';
 import { AimHistory } from '../shared/aim-history.js';
 import { acceptMarkers, DEFAULT_DICTIONARY, isDictionary } from '../shared/seals.js';
 import { maskFrame, screenQuadInCamera } from '../shared/privacy-mask.js';
+import { trackingHints, sealSidePx } from '../shared/tracking-hints.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,6 +58,13 @@ const state = {
   vibrate: 'vibrate' in navigator,
   phoneView: false,
   actualRes: '—',
+  // Step 6: measurements behind the hints and the debug text
+  accepted: [],          // [{id, hd, side}] of the last frame
+  rawDetections: 0,
+  hintText: '',
+  shotSentAt: [],        // FIFO of send times of shots awaiting a result (ms)
+  lastShotRtt: null,
+  audio: null,
 };
 // processing width follows the capture: 720 (portrait of 1280x720) or 1080 (of 1920x1080)
 function procW() { return state.highRes ? 1080 : 720; }
@@ -76,6 +84,7 @@ updateToggleLabels();
 
 $('begin').onclick = async () => {
   $('warning').classList.remove('visible');
+  try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) state.audio = new AC(); } catch {}
   state.started = true;
   connectTransport();
   try {
@@ -109,20 +118,49 @@ function onHostMessage(msg) {
     state.mode = msg.mode;
     $('zero-line').textContent = msg.mode === 'zero' ? 'ZEROING: aim at the centre ring, tap' : zeroHint();
   } else if (msg.type === 'result') {
+    // round trip of the oldest shot still waiting for its result (shots are reliable + ordered)
+    const now = performance.now();
+    while (state.shotSentAt.length && now - state.shotSentAt[0] > 3000) state.shotSentAt.shift();
+    const sentAt = state.shotSentAt.shift();
+    state.lastShotRtt = sentAt != null ? now - sentAt : null;
     flashResult(msg.hit);
+    tone(msg.hit);
+    updateDebug();
   } else if (msg.type === 'trialState') {
     $('mode-line').textContent = `${msg.block}: shot ${msg.shotIndex}/${msg.shotTotal}`;
   }
 }
 
+// Short tone for the host's verdict (Web Audio, synthesised): a soft high ping for a hit,
+// a low dull tick for a miss.
+function tone(hit) {
+  const ac = state.audio;
+  if (!ac) return;
+  try {
+    if (ac.state === 'suspended') ac.resume();
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.type = hit ? 'sine' : 'square';
+    o.frequency.setValueAtTime(hit ? 880 : 150, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(hit ? 0.12 : 0.05, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (hit ? 0.18 : 0.08));
+    o.connect(g).connect(ac.destination);
+    o.start(t); o.stop(t + 0.2);
+  } catch {}
+}
+
 function zeroHint() { return state.zeroInvalidated ? 'Camera changed: re-zero (laptop: Zero aim)' : ''; }
 
+// The verdict holds the status line for VERDICT_MS; per-frame tracking updates (which would
+// overwrite it ~30 times a second) wait until it has been seen (Step 6 fix, R108).
+const VERDICT_MS = 700;
 function flashResult(hit) {
   const el = $('aim-lost');
+  state.verdictUntil = performance.now() + VERDICT_MS;
   el.textContent = hit ? 'HIT' : 'MISS';
   el.classList.toggle('hit', hit);       // lantern amber on dark
   el.classList.toggle('danger', !hit);   // bone on a blood plate (contrast >= 4.5:1)
-  setTimeout(() => { if (state.aimLive) el.textContent = ''; }, 700);
+  setTimeout(() => { state.verdictUntil = 0; updateTrackingGlow(); }, VERDICT_MS);
 }
 
 // ---- camera ----
@@ -311,6 +349,9 @@ function onWorkerResult(ev) {
   // production acceptance policy: known ids, hamming per dictionary, dedupe, >= 2 markers
   const { accepted, pairs } = acceptMarkers(markers, state.seals, state.dictionary);
   state.markersSeen = accepted.length;
+  state.rawDetections = markers.length;
+  state.accepted = accepted.map((a) => ({ id: a.id, hd: a.hd, side: sealSidePx(a.corners) }));
+  updateTrackHint(accepted, markers.length - accepted.length);
   const t = performance.now();
   const centre = { x: width / 2, y: height / 2 };
   const sol = pairs.length >= 8 ? solveFrame(pairs, centre) : null; // RMS < 0.02 inside
@@ -369,10 +410,24 @@ function sendAimLost(t) {
   });
 }
 
+// Live plain-language hint from this frame's real measurements (R103). Text only; the
+// element never takes pointer events (it cannot block the trigger).
+function updateTrackHint(accepted, rejected) {
+  const { hints } = trackingHints({ accepted, rejected, detectionMs: state.detectionMs, highRes: state.highRes, aimLive: state.aimLive });
+  const text = hints.length ? hints[0].text : '';
+  if (text !== state.hintText) {
+    state.hintText = text;
+    const el = $('track-hint');
+    el.textContent = text;
+    el.hidden = !text;
+  }
+}
+
 function updateTrackingGlow() {
   const glow = $('tracking-glow');
   glow.classList.toggle('ok', state.aimLive);
   glow.classList.toggle('lost', !state.aimLive);
+  if (state.verdictUntil && performance.now() < state.verdictUntil) return; // HIT/MISS still showing
   const lostEl = $('aim-lost');
   lostEl.textContent = state.aimLive ? '' : 'AIM LOST';
   lostEl.classList.remove('hit');
@@ -380,8 +435,19 @@ function updateTrackingGlow() {
 }
 
 // ---- trigger ----
-$('trigger').addEventListener('touchstart', (e) => { e.preventDefault(); fire(); }, { passive: false });
-$('trigger').addEventListener('mousedown', (e) => { e.preventDefault(); fire(); });
+// Step 6 (R108): fire on pointerdown (touch, pen or mouse): no click delay, no double fire.
+$('trigger').addEventListener('pointerdown', (e) => { e.preventDefault(); pulseTrigger(); fire(); }, { passive: false });
+$('trigger').addEventListener('contextmenu', (e) => e.preventDefault());
+
+let pulseT = null;
+function pulseTrigger() {
+  const t = $('trigger');
+  t.classList.remove('pulse');
+  void t.offsetWidth;            // restart the CSS animation
+  t.classList.add('pulse');
+  clearTimeout(pulseT);
+  pulseT = setTimeout(() => t.classList.remove('pulse'), 160);
+}
 
 function fire() {
   if (!state.started) return;
@@ -405,10 +471,10 @@ function fire() {
   if (state.vibrate) { try { navigator.vibrate(15); } catch {} }
   if (!sample) {
     // AIM LOST: the pull still counts (a miss)
-    state.transport && state.transport.send({ type: 'shot', t: touchTime, x: -1, y: -1, lost: true });
+    if (state.transport && state.transport.send({ type: 'shot', t: touchTime, x: -1, y: -1, lost: true })) state.shotSentAt.push(performance.now());
     return;
   }
-  state.transport && state.transport.send({ type: 'shot', t: touchTime, x: sample.x, y: sample.y, lost: false });
+  if (state.transport && state.transport.send({ type: 'shot', t: touchTime, x: sample.x, y: sample.y, lost: false })) state.shotSentAt.push(performance.now());
 }
 
 // ---- toggles / settings ----
@@ -459,21 +525,53 @@ $('btn-rot').onclick = () => {
   if (state.started) invalidateZero(); // geometry changed
 };
 
-function updateDebug() {
-  const d = $('debug');
-  if (d.hidden) return;
+// Plain-text debug lines (also what "Copy debug text" copies).
+function debugLines() {
   const tr = state.transport;
-  d.innerHTML = [
-    `markers seen: ${state.markersSeen}`,
+  const seals = state.accepted.length
+    ? state.accepted.map((a) => `#${a.id} ${Number.isFinite(a.side) ? Math.round(a.side) : '?'}px h${a.hd}`).join(', ')
+    : 'none';
+  const sides = state.accepted.map((a) => a.side).filter(Number.isFinite);
+  return [
+    `markers seen: ${state.markersSeen} of ${state.rawDetections} detected`,
+    `seals: ${seals}`,
+    `smallest seal: ${sides.length ? Math.round(Math.min(...sides)) + ' px' : '—'}`,
+    `hint: ${state.hintText || 'none'}`,
     `tracking fps: ${state.trackingFps.toFixed(1)}`,
     `detection ms: ${state.detectionMs.toFixed(1)}`,
-    `rtt: ${tr && tr.rtt != null ? tr.rtt.toFixed(1) : '?'} ms`,
     `transport: ${tr ? tr.mode : '—'}`,
+    `peer rtt (median of last ${tr ? tr.peerRtts.length : 0}): ${tr && tr.peerRtt != null ? tr.peerRtt.toFixed(1) + ' ms' : 'NOT MEASURED'}`,
+    `server rtt: ${tr && tr.rtt != null ? tr.rtt.toFixed(1) : '?'} ms`,
+    `last shot round trip: ${state.lastShotRtt != null ? state.lastShotRtt.toFixed(1) + ' ms' : 'none yet'}`,
     `AIM LOST count: ${state.aimLostCount}`,
     `camera: ${state.actualRes} (requested ${captureSize().w}x${captureSize().h})`,
     `processing: ${procW()} px wide, scheduler ${state.frameScheduler}, readback ${state.workerReadback && !state.phoneView ? 'worker' : 'main'}`,
     `dictionary: ${state.dictionary}`,
     `aim: ${state.aimLive ? `${state.aim.x.toFixed(3)},${state.aim.y.toFixed(3)}` : 'null'}`,
     `zero: ${state.zeroed ? `${state.zeroOffset.x.toFixed(3)},${state.zeroOffset.y.toFixed(3)}` : state.zeroInvalidated ? 'INVALID (re-zero)' : 'none'}`,
-  ].join('<br>');
+    `page: ${navigator.userAgent}`,
+  ];
 }
+
+function updateDebug() {
+  const d = $('debug');
+  if (d.hidden) return;
+  d.textContent = debugLines().join('\n');
+}
+
+// One tap: copy the debug text as plain text (Clipboard API, with a legacy fallback).
+$('btn-copy').onclick = async () => {
+  const text = `Ghost Light debug ${new Date().toISOString()}\n` + debugLines().join('\n');
+  let ok = false;
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch {}
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
+    } catch {}
+  }
+  state.lastCopied = ok ? text : null;
+  $('btn-copy').textContent = ok ? 'Copied' : 'Copy failed';
+  setTimeout(() => { $('btn-copy').textContent = 'Copy debug text'; }, 1500);
+};

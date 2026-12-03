@@ -23,6 +23,9 @@ inclusion: always
 - Transport: WebRTC DataChannel preferred (public STUN allowed), automatic fallback to WebSocket
   relay if P2P does not connect within 5 seconds. `?transport=relay` forces the fallback.
   Aim packets may be dropped when stale; shot events are reliable and processed once.
+  Negotiation: the host never offers into an empty room. It sends `rtc` "hello" on join; a
+  gun answers (or announces itself on join) with "need-offer", and only then does the host
+  create an offer. Peer round trip is measured with the existing ping/pong payloads.
 - Message size limit, validation and basic rate limiting at the server. One host and one gun
   per room; messages never cross rooms; rooms are cleaned up.
 - Camera access needs a secure context. Handle denied permission and non-HTTPS with clear
@@ -44,7 +47,10 @@ inclusion: always
    unreliable solutions return null → AIM LOST; never show a stale position as live and
    never allow a hit while lost.
 5. Optional one-time zeroing stores an offset; zeroing is invalidated by camera or capture
-   changes. Aim is smoothed with a One Euro filter.
+   changes. Aim is smoothed with a One Euro filter (parameters chosen from a measured
+   table; the filter code is fixed). On the laptop the beam and reticle render from a
+   critically damped spring (public/aim-smoother.js, 60–90 ms, extrapolation ≤ 50 ms);
+   this is render-only and never used for hit-testing.
 6. A shot uses the latest valid aim at or before (touch time − 80 ms); the sample is rejected if
    older than 200 ms at lookup. The shot message carries the aim coordinates.
 7. Debug overlay (toggle): markers seen, tracking FPS, detection time, RTT, transport (P2P or

@@ -196,11 +196,19 @@ body.gun .aim-lost.hit { color: var(--lantern); }
   background: repeating-linear-gradient(45deg, #14151a, #14151a 10px, #101117 10px, #101117 20px);
   border: 1px solid var(--line); color: var(--bone); font-size: 20px; letter-spacing: 0.35em; }
 #trigger:active { border-color: var(--lantern); }
+/* Step 6: no tap delay, instant local pulse (a border glow, not a flash) */
+#trigger { touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; }
+#trigger.pulse { animation: trigger-pulse 150ms ease-out; }
+@keyframes trigger-pulse { from { border-color: var(--lantern); box-shadow: 0 0 0 0 rgba(240, 180, 90, 0.55) inset; }
+  to { box-shadow: 0 0 0 18px rgba(240, 180, 90, 0) inset; } }
+/* live tracking hint: text only, never intercepts taps */
+.track-hint { pointer-events: none; flex-basis: 100%; text-align: center; margin: 2px auto 0; max-width: 92vw; font-size: 14px; line-height: 1.35;
+  padding: 4px 10px; background: rgba(4, 5, 6, 0.9); border: 1px solid #4a3a22; color: var(--bone); }
 .gun-actions button { font: inherit; background: var(--soot); color: var(--bone); border: 1px solid #3a3226; padding: 10px 16px; font-size: 15px; }
 .gun-actions button:hover, .gun-actions button[aria-pressed="true"] { border-color: var(--lantern); color: var(--lantern); }
 /* Debug overlay: read-only, never intercepts taps; sits bottom-left above the trigger,
    clear of the button row and the centred phone view. */
-body.gun #debug { position: fixed; left: 4px; bottom: calc(42vh + 40px); max-width: 32vw; z-index: 30;
+body.gun #debug { white-space: pre-wrap; position: fixed; left: 4px; bottom: calc(42vh + 40px); max-width: 32vw; z-index: 30;
   background: rgba(4, 5, 6, 0.88); color: var(--bone); font-family: var(--mono); font-size: 11px; padding: 6px;
   line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; }
 /* Masked phone view: opaque black background; only same-frame screen-quad pixels drawn. */

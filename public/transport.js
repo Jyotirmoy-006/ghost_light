@@ -6,6 +6,7 @@ import { validatePayload } from '../shared/protocol.js';
 
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 const P2P_TIMEOUT_MS = 5000;
+const PEER_RTT_WINDOW = 10;
 
 export class Transport {
   // onJoinError(reason): the server refused the join (e.g. 'room-has-host'); the transport
@@ -27,6 +28,16 @@ export class Transport {
     this.lastSeq = 0;
     this.closed = false;
     this._pingTimer = null;
+    this._peerPingTimer = null;
+    this.peerRtts = [];        // last PEER_RTT_WINDOW host<->gun round trips over the live path (ms)
+    this.offersMade = 0;       // test/debug: offers this side created (host only)
+  }
+
+  // Median of the recent peer round trips (ms), or null when none were measured (R101).
+  get peerRtt() {
+    if (!this.peerRtts.length) return null;
+    const v = this.peerRtts.slice().sort((a, b) => a - b);
+    return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
   }
 
   get otherDir() { return this.role === 'host' ? 'gun->host' : 'host->gun'; }
@@ -54,6 +65,7 @@ export class Transport {
     ws.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'joined') this._startPeerPing();
       if (msg.type === 'joined' && !this.forceRelay) {
         if (this.role === 'gun') {
           // fresh PC, then ask the host for an offer (existing `rtc` message, kind need-offer)
@@ -61,7 +73,9 @@ export class Transport {
           this._startP2P();
           this._sendSignal({ kind: 'need-offer' });
         } else {
-          this._startP2P();
+          // Step 6 (R100): never offer into an empty room. Say hello; a gun that is already
+          // here answers with need-offer, and only then is an offer created.
+          this._sendSignal({ kind: 'hello' });
         }
       }
       if (msg.type === 'relay') this._handleRelay(msg.payload);
@@ -75,6 +89,7 @@ export class Transport {
     };
     ws.onclose = () => {
       this._stopPing();
+      this._stopPeerPing();
       if (this.closed) return;
       // automatic reconnect with backoff
       const delay = Math.min(8000, 500 + Math.random() * 1000);
@@ -105,6 +120,27 @@ export class Transport {
   }
   _stopPing() { if (this._pingTimer) clearInterval(this._pingTimer); this._pingTimer = null; }
 
+  // Peer round trip (R101): the existing ping/pong payloads, sent to the OTHER client over
+  // the live path (P2P control channel, else the relay envelope), once a second.
+  _startPeerPing() {
+    this._stopPeerPing();
+    this._peerPingTimer = setInterval(() => this._sendPeer({ type: 'ping', t: performance.now() }), 1000);
+  }
+  _stopPeerPing() { if (this._peerPingTimer) clearInterval(this._peerPingTimer); this._peerPingTimer = null; }
+
+  _sendPeer(obj) {
+    const data = JSON.stringify(obj);
+    if (this.dcCtrl && this.dcCtrl.readyState === 'open') { this.dcCtrl.send(data); return true; }
+    if (this.ws && this.ws.readyState === 1) { this.ws.send(JSON.stringify({ type: 'relay', payload: obj })); return true; }
+    return false;
+  }
+
+  _recordPeerRtt(ms) {
+    if (!Number.isFinite(ms) || ms < 0 || ms > 10000) return;
+    this.peerRtts.push(ms);
+    if (this.peerRtts.length > PEER_RTT_WINDOW) this.peerRtts.shift();
+  }
+
   // ---- WebRTC ----
   _startP2P() {
     if (this.pc) return;
@@ -127,6 +163,7 @@ export class Transport {
       this.dcCtrl = this.pc.createDataChannel('ghostlight-ctrl');
       this.dcAim = this.pc.createDataChannel('ghostlight-aim', { ordered: false, maxRetransmits: 0 });
       this._wireChannels();
+      this.offersMade++;
       this.pc.createOffer()
         .then((offer) => this.pc.setLocalDescription(offer))
         .then(() => this._sendSignal({ kind: 'offer', sdp: this.pc.localDescription }))
@@ -173,6 +210,8 @@ export class Transport {
     const valid = validatePayload(payload, dir);
     if (!valid) return;
     if (valid.type === 'rtc' && !fromP2P) { this._handleSignal(valid.data); return; }
+    if (valid.type === 'ping') { this._sendPeer({ type: 'pong', t: valid.t }); return; }
+    if (valid.type === 'pong') { this._recordPeerRtt(performance.now() - valid.t); return; }
     if (valid.type === 'aim') {
       // drop stale/reordered aim packets: only newer seq accepted. A much smaller seq means
       // the phone page restarted (its counter begins at 1 again): accept and resync, or every
@@ -186,6 +225,14 @@ export class Transport {
   _handleSignal(data) {
     // The gun asks for an offer when it joins (it usually joins AFTER the host, whose first
     // offer had no peer and was dropped by the server). Start a fresh connection.
+    if (data.kind === 'hello') {
+      // the host (re)joined: a gun that is here asks for a fresh offer
+      if (this.role !== 'gun' || this.forceRelay) return;
+      this._teardownP2P();
+      this._startP2P();
+      this._sendSignal({ kind: 'need-offer' });
+      return;
+    }
     if (data.kind === 'need-offer') {
       if (this.role !== 'host' || this.forceRelay) return;
       this._teardownP2P();
@@ -243,6 +290,7 @@ export class Transport {
   close() {
     this.closed = true;
     this._stopPing();
+    this._stopPeerPing();
     this._teardownP2P();
     try { this.ws && this.ws.close(); } catch {}
   }
