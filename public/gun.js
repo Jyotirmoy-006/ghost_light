@@ -6,7 +6,7 @@
 
 import { Transport } from './transport.js';
 import { solveFrame, invertHomography } from '../shared/homography.js';
-import { OneEuro2D } from '../shared/filter.js';
+import { OneEuro2D, GUN_FILTER } from '../shared/filter.js';
 import { AimHistory } from '../shared/aim-history.js';
 import { acceptMarkers, DEFAULT_DICTIONARY, isDictionary } from '../shared/seals.js';
 import { maskFrame, screenQuadInCamera } from '../shared/privacy-mask.js';
@@ -37,7 +37,11 @@ const state = {
   zeroOffset: { x: 0, y: 0 },
   zeroed: false,
   zeroInvalidated: false, // camera/capture changed: re-zero required
-  filter: new OneEuro2D({ minCutoff: 1.0, beta: 0.007 }),
+  filter: new OneEuro2D(GUN_FILTER),   // retuned in Step 4 (time in seconds!)
+  workerReadback: false,  // set when the worker reports OffscreenCanvas support
+  frameScheduler: '—',
+  loopStarted: false,
+  frameGen: 0,           // bumps on every camera (re)start
   history: new AimHistory(),
   aim: null,
   aimLive: false,
@@ -196,7 +200,7 @@ function invalidateZero() {
 
 async function restartCamera() {
   invalidateZero();
-  try { await startCamera(); } catch (e) { $('aim-lost').textContent = e.message; }
+  try { await startCamera(); if (state.loopStarted) startLoop(); } catch (e) { $('aim-lost').textContent = e.message; }
   updateToggleLabels();
 }
 
@@ -225,24 +229,67 @@ function drawFrame() {
   return { pw, ph };
 }
 
-function startLoop() {
-  const loop = () => {
-    if (state.video && state.worker && !state.busy) {
-      const d = drawFrame();
-      if (d) {
-        state.busy = true;
-        const img = state.procCtx.getImageData(0, 0, d.pw, d.ph);
-        // keep a private copy ONLY when the phone view is on (needed for the same-frame mask)
-        state.lastFrame = state.phoneView ? { data: new Uint8ClampedArray(img.data), w: d.pw, h: d.ph } : null;
-        state.worker.postMessage({ width: d.pw, height: d.ph, buffer: img.data.buffer }, [img.data.buffer]);
-      }
-    }
-    updateFps();
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
+// Frame scheduling: one detection per NEW camera frame (requestVideoFrameCallback), rAF as
+// a fallback. Frames are dropped, never queued: a frame arriving while the worker is busy
+// is skipped.
+// state.frameGen changes on every camera (re)start so callbacks armed on an old video die.
+// Watchdog: our capture video is never attached to the page (privacy); if rVFC does not fire
+// for it within 500 ms we fall back to rAF for the rest of the session.
+let rvfcUsable = true;
+function scheduleFrame() {
+  const v = state.video, gen = state.frameGen;
+  if (v && rvfcUsable && typeof v.requestVideoFrameCallback === 'function') {
+    state.frameScheduler = 'rVFC';
+    let fired = false;
+    v.requestVideoFrameCallback(() => { fired = true; onCameraFrame(gen); });
+    setTimeout(() => {
+      if (!fired && gen === state.frameGen && state.frameScheduler === 'rVFC') { rvfcUsable = false; scheduleFrame(); }
+    }, 500);
+  } else {
+    state.frameScheduler = 'rAF';
+    requestAnimationFrame(() => onCameraFrame(gen));
+  }
 }
 
+function onCameraFrame(gen) {
+  if (gen !== state.frameGen) return; // armed on a previous camera: let it die
+  const v = state.video;
+  if (v && state.worker && !state.busy) processFrame(v);
+  scheduleFrame();
+}
+
+function processFrame(v) {
+  const vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw || !vh) return;
+  const long = Math.max(vw, vh), short = Math.min(vw, vh);
+  const pw = procW(), ph = Math.round(procW() * long / short), rot = effectiveRotation();
+  // Fast path: hand the frame to the worker as an ImageBitmap; it rotates, scales and reads
+  // the pixels on an OffscreenCanvas, so the main thread does no getImageData readback.
+  // The phone view needs the same frame's pixels here, so it uses the classic path.
+  if (state.workerReadback && !state.phoneView && typeof createImageBitmap === 'function') {
+    state.busy = true;
+    state.lastFrame = null;
+    createImageBitmap(v).then((bitmap) => {
+      state.worker.postMessage({ bitmap, rot, pw, ph }, [bitmap]);
+    }).catch(() => { state.workerReadback = false; state.busy = false; });
+    return;
+  }
+  const d = drawFrame();
+  if (!d) return;
+  state.busy = true;
+  const img = state.procCtx.getImageData(0, 0, d.pw, d.ph);
+  // keep a private copy ONLY when the phone view is on (needed for the same-frame mask)
+  state.lastFrame = state.phoneView ? { data: new Uint8ClampedArray(img.data), w: d.pw, h: d.ph } : null;
+  state.worker.postMessage({ width: d.pw, height: d.ph, buffer: img.data.buffer }, [img.data.buffer]);
+}
+
+function startLoop() {
+  state.loopStarted = true;
+  state.frameGen++;   // one live loop, bound to the current camera
+  scheduleFrame();
+}
+
+// Tracking FPS = detections completed per second (not screen frames).
 function updateFps() {
   state.frames++;
   const now = performance.now();
@@ -253,11 +300,13 @@ function updateFps() {
 }
 
 function onWorkerResult(ev) {
-  const { markers, ms, error, width, height, config } = ev.data || {};
+  const { markers, ms, error, width, height, config, caps } = ev.data || {};
+  if (caps) { state.workerReadback = !!caps.offscreen; return; }
   if (config) return; // config acknowledgement: no frame was in flight for it
   state.busy = false;
   if (error || !markers) { state.lastFrame = null; renderPhoneView(null, width, height); updateDebug(); return; }
   state.detectionMs = ms;
+  updateFps();
 
   // production acceptance policy: known ids, hamming per dictionary, dedupe, >= 2 markers
   const { accepted, pairs } = acceptMarkers(markers, state.seals, state.dictionary);
@@ -267,7 +316,7 @@ function onWorkerResult(ev) {
   const sol = pairs.length >= 8 ? solveFrame(pairs, centre) : null; // RMS < 0.02 inside
   if (sol) {
     const x = sol.aim.x + state.zeroOffset.x, y = sol.aim.y + state.zeroOffset.y;
-    const smoothed = state.filter.filter(t, x, y);
+    const smoothed = state.filter.filter(t / 1000, x, y); // One Euro takes SECONDS
     if (smoothed) {
       state.aim = smoothed;
       state.aimLive = true;
@@ -302,7 +351,7 @@ function renderPhoneView(sol, w, h) {
 
 function sendAim(t) {
   const now = performance.now();
-  if (now - state.lastAimSentAt < 33) return; // ~30 Hz
+  if (now - state.lastAimSentAt < 15) return; // up to ~60 Hz (the laptop interpolates)
   state.lastAimSentAt = now;
   state.transport && state.transport.send({
     type: 'aim', t, x: state.aim.x, y: state.aim.y, seq: ++state.seq,
@@ -422,7 +471,7 @@ function updateDebug() {
     `transport: ${tr ? tr.mode : '—'}`,
     `AIM LOST count: ${state.aimLostCount}`,
     `camera: ${state.actualRes} (requested ${captureSize().w}x${captureSize().h})`,
-    `processing: ${procW()} px wide`,
+    `processing: ${procW()} px wide, scheduler ${state.frameScheduler}, readback ${state.workerReadback && !state.phoneView ? 'worker' : 'main'}`,
     `dictionary: ${state.dictionary}`,
     `aim: ${state.aimLive ? `${state.aim.x.toFixed(3)},${state.aim.y.toFixed(3)}` : 'null'}`,
     `zero: ${state.zeroed ? `${state.zeroOffset.x.toFixed(3)},${state.zeroOffset.y.toFixed(3)}` : state.zeroInvalidated ? 'INVALID (re-zero)' : 'none'}`,

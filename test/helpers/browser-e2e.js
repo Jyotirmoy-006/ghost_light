@@ -126,15 +126,23 @@ function sealSummary(s) {
 // Synthetic gun: joins the room over the real relay and sends ordinary aim messages.
 function syntheticGun(room) {
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?room=${room}&role=gun`);
-  let seq = 0, timer = null, aim = { x: 0.5, y: 0.5 };
+  let seq = 0, timer = null, aim = { x: 0.5, y: 0.5 }, path = null;
+  const send = (payload) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'relay', payload })); };
   ws.on('open', () => {
     timer = setInterval(() => {
-      if (ws.readyState !== 1) return;
-      ws.send(JSON.stringify({ type: 'relay', payload: { type: 'aim', t: performance.now(), x: aim.x, y: aim.y, seq: ++seq, fps: 30, ms: 8, markers: 4, lost: 0 } }));
-    }, 33);
+      const t = performance.now();
+      const a = path ? path(t) : aim;
+      send({ type: 'aim', t, x: a.x, y: a.y, seq: ++seq, fps: 30, ms: 8, markers: 4, lost: 0 });
+    }, 33); // ~30 Hz like a phone; Node timer jitter adds realistic irregularity
   });
   ws.on('error', () => {});
-  return { setAim: (x, y) => { aim = { x, y }; }, close: () => { clearInterval(timer); try { ws.close(); } catch {} }, opened: () => ws.readyState === 1 };
+  return {
+    setAim: (x, y) => { path = null; aim = { x, y }; },
+    setPath: (fn) => { path = fn; },
+    shoot: (x, y) => send({ type: 'shot', t: performance.now(), x, y, lost: false }),
+    close: () => { clearInterval(timer); try { ws.close(); } catch {} },
+    opened: () => ws.readyState === 1,
+  };
 }
 
 async function main() {
@@ -265,7 +273,7 @@ async function main() {
     // ============ TAB B: paired via a synthetic gun (seals must show) ============
     const b = await newPage(browser, VW, VH);
     collectErrors(b, 'hostB', errors);
-    await b.send('Page.navigate', { url: `${BASE}/?oilrate=40` });
+    await b.send('Page.navigate', { url: `${BASE}/?e2e=1` });
     // Tab A is still open and hosts the remembered room: Tab B must be refused and take a fresh one
     const roomB = await b.waitFor(`(() => { const c = document.getElementById('room-code').textContent; return document.body.dataset.screen === 'title' && /^[A-Z0-9]{6}$/.test(c) && c !== ${JSON.stringify(report.roomA)} ? c : null; })()`, 10000);
     check('second host tab: refused the remembered room and took a fresh one', roomB && roomB !== report.roomA, `tab A ${report.roomA}, tab B ${roomB}`);
@@ -307,6 +315,47 @@ async function main() {
       plB.opacity === 1 && plB.drawn && plB.quietZonePixel.slice(0, 3).join() === '255,255,255' && plB.sealsZ > plB.maxOtherZ && plB.overlaps.length === 0,
       `${sealSummary(plB)}; overlaps ${plB.overlaps.join(' ') || 'none'}`);
     await b.screenshot('play.png'); report.play = sealSummary(plB);
+
+    // ---- smoothness: 30 Hz sweep with real timer jitter, sampled at every rendered frame ----
+    const t0s = performance.now();
+    gunSim.setPath((t) => ({ x: 0.5 + 0.25 * Math.sin((t - t0s) / 1000 * 1.6), y: 0.45 + 0.08 * Math.sin((t - t0s) / 1000 * 0.9) }));
+    await sleep(600);
+    const sm = await b.eval(`new Promise((res) => { const rows = []; const t0 = performance.now();
+      const loop = () => { const s = window.__gl.shown(), r = window.__gl.raw(); if (s && r) rows.push([s.x, r.x]);
+        if (performance.now() - t0 < 2500) requestAnimationFrame(loop); else res(rows); }; requestAnimationFrame(loop); })`);
+    const metr = (k) => { const d = []; for (let i = 1; i < sm.length; i++) d.push(Math.abs(sm[i][k] - sm[i - 1][k]));
+      const held = d.filter((v) => v < 1e-7).length / d.length, mean = d.reduce((a, v) => a + v, 0) / d.length;
+      const sd = Math.sqrt(d.reduce((a, v) => a + (v - mean) ** 2, 0) / d.length); return { held, cv: sd / mean }; };
+    const interpM = metr(0), rawM = metr(1);
+    report.smooth = { frames: sm.length, interpolated: interpM, rawNewestPacket: rawM };
+    check('smooth scope: interpolated beam moves on (almost) every frame, unlike the raw newest packet', sm.length > 100 && interpM.held < 0.05 && interpM.held < rawM.held && interpM.cv < rawM.cv,
+      `${sm.length} frames; held frames ${(interpM.held * 100).toFixed(1)}% vs raw ${(rawM.held * 100).toFixed(1)}%; per-frame step variation (CV) ${interpM.cv.toFixed(2)} vs raw ${rawM.cv.toFixed(2)}`);
+
+    // ---- souls: a soul in the beam, then banish it ----
+    gunSim.setAim(0.5, 0.5);
+    await b.eval(`window.__gl.spawn('shade'); window.__gl.spawn('wisp'); true`);
+    const target = await b.waitFor(`(() => { const s = window.__gl.souls().find((q) => q.alpha >= 1 && q.state === 'drift' && q.type === 'shade'); return s || null; })()`, 6000, 100);
+    if (target) {
+      gunSim.setPath(() => { return { x: target.x, y: target.y }; });
+      // follow the soul for a moment so it sits in the light
+      for (let i = 0; i < 12; i++) { const s = await b.eval(`window.__gl.souls().find((q) => q.id === ${target.id}) || null`); if (s) { target.x = s.x; target.y = s.y; } await sleep(60); }
+      const lit = await b.eval(`(window.__gl.souls().find((q) => q.id === ${target.id}) || {}).lit === true`);
+      await b.screenshot('play-souls.png');
+      check('souls: a Shade drawn in the beam (lit) — screenshot play-souls.png', lit);
+      const oilA = await b.eval(`window.__gl.oil()`);
+      gunSim.shoot(target.x, target.y);
+      await sleep(150);
+      const s2 = await b.eval(`window.__gl.souls().find((q) => q.id === ${target.id}) || null`);
+      if (s2) { target.x = s2.x; target.y = s2.y; }
+      await sleep(250);
+      gunSim.shoot(target.x, target.y);  // a Shade needs two hits
+      await sleep(320);
+      await b.screenshot('banish.png');
+      const after = await b.eval(`({ score: window.__gl.score(), oil: window.__gl.oil(), st: (window.__gl.souls().find((q) => q.id === ${target.id}) || { state: 'gone' }).state })`);
+      check('souls: two hits banish a Shade (3 points), the banish spiral plays, oil is returned', after.score >= 3 && (after.st === 'banishing' || after.st === 'gone') && after.oil > oilA - 0.01,
+        `score ${after.score}, soul ${after.st}, oil ${(oilA * 100).toFixed(1)}% -> ${(after.oil * 100).toFixed(1)}%`);
+    } else check('souls: a Shade emerged', false);
+    gunSim.setAim(0.5, 0.5);
     const oil1 = await b.eval(`Number(document.getElementById('oil-bar').getAttribute('aria-valuenow'))`);
     await b.key('Escape');
     await b.waitFor(`(() => { const l = document.getElementById('ledger'); return !l.hidden && l.classList.contains('open') && getComputedStyle(l).transform === 'matrix(1, 0, 0, 1, 0, 0)'; })()`, 3000);
@@ -316,7 +365,8 @@ async function main() {
     await b.screenshot('menu.png'); report.menu = sealSummary(mB);
     const oilPaused = await b.eval(`Number(document.getElementById('oil-bar').getAttribute('aria-valuenow'))`);
     await b.clickSelector('#btn-ledger-close');
-    // oil drains while the beam is on (synthetic gun aims at the centre); ?oilrate=40 -> ~2 s
+    // nearly empty lamp (test hook), beam on (synthetic gun aims at the centre) -> it goes out
+    await b.eval(`window.__gl.setOil(0.01); true`);
     const over = await b.waitFor(`document.body.dataset.screen === 'gameover'`, 15000, 100);
     check('oil: drains with the beam on and the lantern goes out at 0', over && oil1 <= 100, `oil before menu ${oil1}%, while menu open ${oilPaused}% (paused)`);
     await sleep(500);
@@ -328,10 +378,11 @@ async function main() {
     b.close();
 
     // ============ GUN (phone) page with Chrome's fake camera ============
-    const room2 = (await (await fetch(`${BASE}/api/room`)).json()).room;
-    const hostC = await newPage(browser, 1366, 768); // a host so the gun has a peer
+    const hostC = await newPage(browser, 1366, 768); // the laptop this phone pairs with
     collectErrors(hostC, 'hostC', errors);
-    await hostC.send('Page.navigate', { url: `${BASE}/` });
+    await hostC.send('Page.navigate', { url: `${BASE}/?e2e=1` });
+    // tabs A and B still hold their rooms, so hostC ends up with a fresh one: wait for it
+    const room2 = await hostC.waitFor(`(() => { const c = document.getElementById('room-code').textContent; return /^[A-Z0-9]{6}$/.test(c) && ![${JSON.stringify(report.roomA)}, ${JSON.stringify(roomB)}].includes(c) ? c : null; })()`, 10000);
     const gun = await newPage(browser, 412, 915, true);
     collectErrors(gun, 'gun', errors);
     await gun.send('Browser.grantPermissions', { permissions: ['videoCapture'], origin: BASE }).catch(() => {});
@@ -348,6 +399,15 @@ async function main() {
     check('gun: every control is tappable', tap.length === 0, tap.join('; ') || 'all ok');
     check('gun: AIM LOST shown as bone on a blood plate (contrast >= 4.5:1)', await gun.eval(`(() => { const e = document.getElementById('aim-lost'); return e.textContent === 'AIM LOST' && e.classList.contains('danger') && getComputedStyle(e).backgroundColor === 'rgb(140, 28, 28)'; })()`));
     check('gun: no <video> element in the DOM while capturing', (await gun.eval(`document.querySelectorAll('video').length`)) === 0);
+    // P2P: the gun joined AFTER the host; it must still get a DataChannel (need-offer fix)
+    const p2p = await hostC.waitFor(`window.__gl.transport() === 'P2P' ? 'P2P' : null`, 15000, 200);
+    check('transport: WebRTC P2P connects when the gun joins after the host', p2p === 'P2P', `host transport ${p2p || await hostC.eval(`window.__gl.transport()`)}`);
+    await gun.clickSelector('#btn-debug'); await sleep(1500);
+    const gdbg = await gun.eval(`document.getElementById('debug').innerText`);
+    report.gunDebug = gdbg.split('\n').filter((l) => /tracking fps|detection|processing|transport/.test(l));
+    check('gun: frames scheduled per camera frame; readback in the worker; tracking fps = detections/s',
+      /scheduler (rVFC|rAF)/.test(gdbg) && /readback worker/.test(gdbg) && /tracking fps: \d/.test(gdbg), report.gunDebug.join(' | '));
+    await gun.clickSelector('#btn-debug');
     await gun.clickSelector('#btn-phoneview'); await sleep(1200);
     const pv = await gun.eval(`(() => { const c = document.getElementById('phone-view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       let other = 0; for (let i = 0; i < d.length; i += 4) { const blk = d[i] === 0 && d[i+1] === 0 && d[i+2] === 0; const amber = d[i] === 232 && d[i+1] === 169 && d[i+2] === 75; if (!blk && !amber) other++; } return other; })()`);

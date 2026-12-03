@@ -28,6 +28,14 @@ export class GhostAudio {
   now() { return this.ctx ? this.ctx.currentTime : 0; }
 
   _noiseBuffer(seconds = 1) {
+    this._noise = this._noise || new Map();          // built once per duration, then reused
+    if (this._noise.has(seconds)) return this._noise.get(seconds);
+    const b = this._makeNoise(seconds);
+    this._noise.set(seconds, b);
+    return b;
+  }
+
+  _makeNoise(seconds) {
     const ctx = this.ctx;
     const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
     const d = buf.getChannelData(0);
@@ -81,15 +89,16 @@ export class GhostAudio {
   }
 
   // Dissolve cry: descending FM tone.
-  cry() {
+  cry(type = 'wisp') {
+    const base = type === 'shade' ? 330 : type === 'lurker' ? 470 : 660; // deeper for bigger souls
     if (!this.ctx) return;
     const t = this.now();
     const o = this.ctx.createOscillator();
     const mod = this.ctx.createOscillator();
     const modGain = this.ctx.createGain();
     o.type = 'sawtooth';
-    o.frequency.setValueAtTime(660, t);
-    o.frequency.exponentialRampToValueAtTime(90, t + 0.9);
+    o.frequency.setValueAtTime(base, t);
+    o.frequency.exponentialRampToValueAtTime(base * 0.14, t + 0.9);
     mod.frequency.value = 38;
     modGain.gain.setValueAtTime(180, t);
     modGain.gain.exponentialRampToValueAtTime(1, t + 0.9);
@@ -100,6 +109,33 @@ export class GhostAudio {
     o.connect(g).connect(this._master);
     o.start(t); mod.start(t);
     o.stop(t + 1); mod.stop(t + 1);
+  }
+
+  // A struck Shade: a short, low, wavering moan.
+  moan() {
+    if (!this.ctx) return;
+    const t = this.now();
+    const o = this.ctx.createOscillator(), vib = this.ctx.createOscillator(), vg = this.ctx.createGain(), g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(95, t + 0.5);
+    vib.frequency.value = 7; vg.gain.value = 9;
+    vib.connect(vg).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    o.connect(g).connect(this._master);
+    o.start(t); vib.start(t); o.stop(t + 0.6); vib.stop(t + 0.6);
+  }
+
+  // A Lurker reached the flame: a breathy hiss as the wick gutters.
+  snuff() {
+    if (!this.ctx) return;
+    const t = this.now();
+    const src = this.ctx.createBufferSource();
+    src.buffer = this._noiseBuffer(0.9);
+    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+    src.connect(hp).connect(g).connect(this._master);
+    src.start(t); src.stop(t + 0.9);
   }
 
   // Dry trigger click / miss feedback.

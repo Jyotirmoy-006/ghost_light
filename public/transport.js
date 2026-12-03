@@ -54,7 +54,16 @@ export class Transport {
     ws.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
-      if (msg.type === 'joined' && !this.forceRelay) this._startP2P();
+      if (msg.type === 'joined' && !this.forceRelay) {
+        if (this.role === 'gun') {
+          // fresh PC, then ask the host for an offer (existing `rtc` message, kind need-offer)
+          this._teardownP2P();
+          this._startP2P();
+          this._sendSignal({ kind: 'need-offer' });
+        } else {
+          this._startP2P();
+        }
+      }
       if (msg.type === 'relay') this._handleRelay(msg.payload);
       if (msg.type === 'pong') this.rtt = performance.now() - msg.t;
       if (msg.type === 'error' && this.onJoinError) {
@@ -152,7 +161,9 @@ export class Transport {
   }
 
   _sendSignal(data) {
-    this._sendRaw({ type: 'relay', payload: { type: 'rtc', data } }, 'ws');
+    // _sendRaw wraps payloads in the relay envelope itself. (Steps 1-3 wrapped twice here,
+    // so the server dropped every offer/answer/ICE message and P2P could never connect.)
+    this._sendRaw({ type: 'rtc', data }, 'ws');
   }
 
   _handleRelay(payload, fromP2P = false) {
@@ -163,19 +174,32 @@ export class Transport {
     if (!valid) return;
     if (valid.type === 'rtc' && !fromP2P) { this._handleSignal(valid.data); return; }
     if (valid.type === 'aim') {
-      // drop stale aim packets: only newer seq accepted
-      if (valid.seq <= this.lastSeq) return;
+      // drop stale/reordered aim packets: only newer seq accepted. A much smaller seq means
+      // the phone page restarted (its counter begins at 1 again): accept and resync, or every
+      // packet after a re-pair would be dropped until the new counter caught up.
+      if (valid.seq <= this.lastSeq && this.lastSeq - valid.seq < 300) return;
       this.lastSeq = valid.seq;
     }
     this.onMessage(valid);
   }
 
   _handleSignal(data) {
-    if (!this.pc) {
-      if (data.kind !== 'offer') return;
-      this._startP2P(); // gun side lazily creates its PC on offer
+    // The gun asks for an offer when it joins (it usually joins AFTER the host, whose first
+    // offer had no peer and was dropped by the server). Start a fresh connection.
+    if (data.kind === 'need-offer') {
+      if (this.role !== 'host' || this.forceRelay) return;
+      this._teardownP2P();
+      this._setMode('RELAY');
+      this._startP2P();
+      return;
+    }
+    if (data.kind === 'offer' && this.role === 'gun') {
+      // every offer starts a fresh connection (e.g. the laptop reloaded while we were paired)
+      this._teardownP2P();
+      this._startP2P();
       if (!this.pc) return;
     }
+    if (!this.pc) return;
     if (data.kind === 'offer' && this.role === 'gun') {
       this.pc.setRemoteDescription(data.sdp)
         .then(() => this.pc.createAnswer())

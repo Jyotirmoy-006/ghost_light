@@ -58,6 +58,11 @@ export class OneEuro {
   }
 }
 
+// Parameters used by the gun for screen-normalised aim (units: screen fractions, TIME IN
+// SECONDS). Chosen on test/helpers/hand-track.js: vs the Step 1 values (1.0, 0.007) lag
+// drops ~10x for ~7% more jitter at rest. NOTE: filter(t, ...) takes t in SECONDS.
+export const GUN_FILTER = Object.freeze({ minCutoff: 0.6, beta: 15, dCutoff: 1.0 });
+
 export class OneEuro2D {
   constructor(opts = {}) {
     this.fx = new OneEuro(opts);

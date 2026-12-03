@@ -187,3 +187,40 @@ The result is PENDING until the user supplies real exports. Do not lower these t
   motion respected. Measured FPS shall be reported (or NOT MEASURED).
 - R71: Keyboard focus outlines, ARIA labels, selectable text, and Mute / Reduce effects
   reachable from every screen.
+
+## Step 4 — smooth scope, souls, atmosphere, performance
+(Homography, marker acceptance, aim-history rules, protocol message formats and trial
+scoring are unchanged.)
+
+### Smooth scope
+- R72: The host shall render the phone aim through a snapshot-interpolation buffer: phone
+  timestamps mapped to the host clock, an adaptive render delay of about two packet
+  intervals (bounded 30–120 ms), linear interpolation between the bracketing samples and
+  extrapolation capped at 60 ms; stale aim (no sample for > 250 ms) shall render as
+  AIM LOST, never as a frozen live beam.
+- R73 (P12): Interpolated output shall lie on the segment between the two bracketing
+  samples; extrapolation shall never exceed the cap; garbage input shall never produce
+  NaN or throw.
+- R74: The One Euro filter shall be retuned for normalised screen units; on a synthetic
+  noisy hand track the retuned filter shall reduce lag versus the Step 1 parameters
+  without increasing jitter at rest by more than 25% (measured and reported).
+- R75: The phone shall schedule detection with requestVideoFrameCallback when available
+  (rAF fallback), move pixel readback into the worker when OffscreenCanvas and
+  createImageBitmap exist (fallback otherwise), and send aim at up to 60 Hz.
+- R76: WebRTC shall connect when the gun joins after the host: the gun requests an offer
+  with the existing `rtc` message (kind "need-offer"); no new message type.
+
+### Souls (original, drawn in code)
+- R77: Three soul types: Wisp (small, fast, 1 hit), Shade (large, slow, 2 hits, writhes
+  when struck), Lurker (moves only while unlit; reaching the lantern snuffs 15% oil).
+- R78: Souls shall never overlap a seal keep-out (property-tested for every type,
+  including banish growth), and are visible only in the beam (faint cue outside).
+- R79: Banishing shall play a particle effect that spirals into the lantern and returns
+  8% oil; concurrent souls ramp from 1 to 3 with souls banished; best score is kept
+  locally (localStorage).
+
+### Atmosphere and performance
+- R80: Dust motes visible only inside the beam; the portrait's eyes catch the light when
+  lit; hit glints rate-limited to at most 3 per second.
+- R81: No per-frame allocation of gradients or canvases in the play loop (cached masks,
+  pooled particles); frame work time measured before and after and reported.

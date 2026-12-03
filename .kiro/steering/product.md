@@ -29,6 +29,13 @@ lantern beam. Ghosts are visible only inside the beam.
   beam, 0 oil = game over). Still no levels, story or extra enemy types.
 - Untouchable in Step 3: tracking maths, aim history, protocol, trial scoring. The
   scored trial is presented as "Calibrate" (a calibration test), unchanged inside.
+- Step 4 (current): feel and content. Smooth scope (host-side snapshot interpolation,
+  One Euro retuned for normalised units, phone frame scheduling via
+  requestVideoFrameCallback, P2P actually connecting), three original soul types (Wisp,
+  Shade, Lurker) with procedural animation and a banish effect that returns oil,
+  difficulty ramp, local best score, atmosphere (dust motes, portrait eyes). Still no
+  story or levels. Untouchable: homography, acceptance, aim-history rules, protocol
+  message formats, trial scoring.
 
 ## Concept
 The player is alone in a dead house with an oil lantern. The four corner seals are wards

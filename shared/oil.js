@@ -26,6 +26,14 @@ export function stepOil(state, dt, beamOn, opts = OIL_DEFAULTS) {
 
 export function isLow(state, opts = OIL_DEFAULTS) { return !!state && state.level < opts.low; }
 
+// One-off change (banish refill +, Lurker snuff -). Clamped; game over latches at exactly 0.
+export function addOil(state, delta) {
+  const s = state && Number.isFinite(state.level) ? state : createOil(1);
+  if (s.gameOver || !Number.isFinite(delta)) return { level: s.gameOver ? 0 : s.level, gameOver: s.gameOver };
+  const level = Math.min(1, Math.max(0, s.level + delta));
+  return { level, gameOver: level === 0 };
+}
+
 function smoothstep(e0, e1, x) {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);

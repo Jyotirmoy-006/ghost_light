@@ -58,3 +58,15 @@ Tick a task only after its check passes.
 - [x] T40 public/room.js (dim room, beam reveal, ghost cue) + effects.js (R65, R70) — ambient calibrated to L* 6 (displayed frame 0.0115 incl. grain); frame work 0.65 ms on RTX 3050 (headless)
 - [x] T41 Screens: title, notice, pairing, play HUD, game over, ledger (R62–R68, R71) — Chrome e2e 37/37: all screens, ledger, a11y bar, keys, calibrate export
 - [x] T42 Verify: npm test, audit, start, /health / /gun; screenshots to evidence/screens; FPS measured or NOT MEASURED; commit — npm test 61/61, audit 0, /health / /gun 200; screenshots in evidence/screens; commit
+
+## Step 4 — smooth scope, souls, atmosphere, performance (tick only after the check passes)
+- [x]  Steering + spec updated FIRST (product scope, R72–R81)
+- [x]  shared/aim-interp.js + P12 property tests; host renders phone aim through it (R72, R73)
+- [x]  One Euro retune measured on a synthetic hand track, before/after table (R74)
+- [x]  Gun: requestVideoFrameCallback, worker-side readback, 60 Hz aim (R75)
+- [x]  P2P fix: gun requests offer on join; checked in Chrome (R76)
+- [x]  shared/souls.js (types, behaviour, spawning, banish, oil return) + property tests (R77–R79)
+- [x]  public/souls-render.js: procedural bodies, eyes, tails, particles, banish spiral (R77, R79)
+- [x]  Atmosphere: dust motes, portrait eyes, glint limiter (R80)
+- [x]  Perf: cached beam masks, pooled particles, frame work before/after (R81)
+- [x]  Verify: npm test, audit, e2e, screenshots, commit, push, Render live

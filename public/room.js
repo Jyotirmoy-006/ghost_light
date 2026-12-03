@@ -5,7 +5,6 @@
 //             about AMBIENT_TARGET (6%): dim, never a blank page.
 // Each frame: draw ambient, then reveal `lit` (and the ghost) through the soft beam mask.
 
-import { circleClear } from '../shared/ui-layout.js';
 import { relativeLuminance } from '../shared/contrast.js';
 
 // Target mean relative luminance of the displayed ambient frame (vignette + scanlines
@@ -191,56 +190,82 @@ export class Room {
     this.ambientFactor = best;
     this.ambient = buildAmbient(lit, best);
     this.ambientLuminance = meanLuminance(shown(best)); // reported in the debug overlay
+    this._buildBeamCache();
   }
 
-  // Reveal the lit room (and the ghost) through a soft circular light at (cx, cy) px.
-  _reveal(ctx, cx, cy, R, lantern, withGhost, warmth = 0.12) {
+  // Cached per resize (R81): one beam canvas at the MAXIMUM beam size (never resized per
+  // frame), one soft mask and one warm glow sprite, drawn scaled to the current radius.
+  _buildBeamCache() {
+    const H = this.H;
+    const maxR = Math.ceil(H * 0.36);                    // > 0.30 H * max flicker
+    this.maxR = maxR;
+    this.beam.width = this.beam.height = maxR * 2 + 4;
+    const mk = (size, stops) => {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const x = c.getContext('2d'), g = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+      for (const [o, col] of stops) g.addColorStop(o, col);
+      x.fillStyle = g; x.fillRect(0, 0, size, size); return c;
+    };
+    this.mask = mk(256, [[0, 'rgba(0,0,0,1)'], [0.55, 'rgba(0,0,0,0.85)'], [1, 'rgba(0,0,0,0)']]);
+    this.glow = mk(256, [[0, 'rgba(240,180,90,1)'], [1, 'rgba(240,180,90,0)']]);
+  }
+
+  // Reveal the lit room (and whatever drawInBeam paints) through a soft light at (cx, cy).
+  _reveal(ctx, cx, cy, R, drawInBeam, warmth = 0.12) {
+    R = Math.min(R, this.maxR);
     const size = Math.ceil(R * 2) + 2;
-    const b = this.beam;
-    if (b.width !== size || b.height !== size) { b.width = size; b.height = size; }
-    const bc = b.getContext('2d');
+    const bc = this.beam.getContext('2d');
     const sx = Math.round(cx - R), sy = Math.round(cy - R);
     bc.globalCompositeOperation = 'source-over';
-    bc.clearRect(0, 0, size, size);
+    bc.clearRect(0, 0, size + 2, size + 2);
     bc.drawImage(this.lit, sx, sy, size, size, 0, 0, size, size);
-    if (withGhost && lantern) lantern.drawGhost(bc, this.W, this.H, sx, sy);
+    if (drawInBeam) drawInBeam(bc, sx, sy);
     bc.globalCompositeOperation = 'destination-in';
-    const m = bc.createRadialGradient(cx - sx, cy - sy, 0, cx - sx, cy - sy, R);
-    m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(0.55, 'rgba(0,0,0,0.85)'); m.addColorStop(1, 'rgba(0,0,0,0)');
-    bc.fillStyle = m; bc.fillRect(0, 0, size, size);
+    bc.drawImage(this.mask, cx - sx - R, cy - sy - R, R * 2, R * 2);
+    // everything outside the mask square must also be cleared
+    bc.clearRect(size, 0, this.beam.width - size, this.beam.height);
+    bc.clearRect(0, size, size, this.beam.height - size);
     bc.globalCompositeOperation = 'source-over';
-    ctx.drawImage(b, sx, sy);
-    // warm glow of the flame itself
+    ctx.drawImage(this.beam, 0, 0, size, size, sx, sy, size, size);
     ctx.globalCompositeOperation = 'lighter';
-    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
-    glow.addColorStop(0, `rgba(240,180,90,${warmth})`); glow.addColorStop(1, 'rgba(240,180,90,0)');
-    ctx.fillStyle = glow; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    ctx.globalAlpha = warmth;
+    ctx.drawImage(this.glow, cx - R, cy - R, R * 2, R * 2);
+    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  // Portrait eyes: two faint glints on the faceless sitter, drawn in the beam layer only
+  // (so they are seen only when the light is on the portrait); they follow the lantern.
+  drawPortraitEyes(bc, ox, oy, aim, t) {
+    const { W, H } = this;
+    const px = W * 0.5, py = H * 0.34 - H * 0.11 * 0.25;
+    if (!aim) return;
+    const d = Math.hypot(aim.x * W - px, aim.y * H - py);
+    if (d > H * 0.3) return;
+    const lx = Math.max(-1, Math.min(1, (aim.x * W - px) / (H * 0.3))), ly = Math.max(-1, Math.min(1, (aim.y * H - py) / (H * 0.3)));
+    bc.globalAlpha = 0.55 * (1 - d / (H * 0.3)) * (0.85 + 0.15 * Math.sin(t * 1.3));
+    bc.fillStyle = '#e8f6ee';
+    for (const s of [-1, 1]) {
+      bc.beginPath();
+      bc.arc(px + s * H * 0.012 + lx * H * 0.004 - ox, py + ly * H * 0.003 - oy, H * 0.0035, 0, Math.PI * 2);
+      bc.fill();
+    }
+    bc.globalAlpha = 1;
+  }
+
   // Play frame. aim: {x,y} normalised or null; beamRpx: beam radius in px.
-  render(ctx, aim, beamRpx, lantern) {
+  render(ctx, aim, beamRpx, drawInBeam) {
     const { W, H } = this;
     ctx.drawImage(this.ambient, 0, 0);
     if (!aim) return;
-    const cx = aim.x * W, cy = aim.y * H;
-    this._reveal(ctx, cx, cy, beamRpx, lantern, true);
-    // faint ghost cue just outside the beam (never inside a seal keep-out)
-    const cue = lantern && lantern.ghostCue(aim, beamRpx, W, H);
-    if (cue && circleClear(cue.x / H, cue.y / H, 0.045, W / H)) {
-      const rr = H * 0.045;
-      const g = ctx.createRadialGradient(cue.x, cue.y, 0, cue.x, cue.y, rr);
-      g.addColorStop(0, `rgba(168,216,200,${0.16 * Math.max(0.2, cue.strength)})`);
-      g.addColorStop(1, 'rgba(168,216,200,0)');
-      ctx.fillStyle = g; ctx.fillRect(cue.x - rr, cue.y - rr, rr * 2, rr * 2);
-    }
+    this._reveal(ctx, aim.x * W, aim.y * H, beamRpx, drawInBeam);
   }
 
   // Title / pairing backdrop: ambient room + a small candle glow at (cx, cy) px.
   renderCandleLit(ctx, cx, cy, flicker) {
     ctx.drawImage(this.ambient, 0, 0);
     if (cx == null) return;
-    this._reveal(ctx, cx, cy, this.H * 0.22 * flicker, null, false, 0.10);
+    this._reveal(ctx, cx, cy, this.H * 0.22 * flicker, null, 0.10);
   }
 }
 

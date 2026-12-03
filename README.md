@@ -44,6 +44,27 @@ use HTTPS (see deployment below) or `localhost`.
    (phone: point away; mouse: hold Space or the right button to shutter). Below 20% the bar
    turns red and the beam narrows. At 0: "The lantern goes out" → **Light it again** / **Menu**.
 
+### Souls
+Three kinds of soul haunt the parlour. All of them are drawn in code and visible only in the beam.
+
+| Soul | Size | Hits | Points | Behaviour |
+|---|---|---|---|---|
+| Wisp | small | 1 | 1 | flees the light |
+| Shade | large | 2 | 3 | stares, drifts closer, is knocked back when hit |
+| Lurker | medium | 1 | 2 | freezes while lit, creeps toward the lantern when dark; if it reaches you it snuffs 15% oil |
+
+Tip: a Lurker only moves while it is dark, so keep it in the beam or shutter only briefly.
+Each banished soul returns 8% oil and plays a spiral of motes. Up to 3 souls appear at
+once (one more per 4 banished). The best score is kept in this browser (`localStorage`).
+
+### Smooth scope
+The laptop draws the phone's aim through snapshot interpolation: about 30–120 ms behind the
+newest packet, adapted to packet rate and jitter, with at most 60 ms of extrapolation. After
+250 ms without packets the beam shows AIM LOST. This is visual only. Shots still use the
+phone's own aim history (touch time − 80 ms, max age 200 ms), so scoring is unchanged.
+The phone schedules detection per camera frame (`requestVideoFrameCallback`), reads frames
+back inside the worker where supported, and sends aim up to about 60 Hz.
+
 ### Wards (the corner seals)
 - **Mouse mode:** the wards are not drawn at all (a mouse needs no tracking).
 - **Phone paired:** the wards fade in within 300 ms (measured 255 ms in Chrome) and stay on
@@ -57,7 +78,8 @@ use HTTPS (see deployment below) or `localhost`.
   Back to title.
 - On every screen: **Mute (M)**, **Reduce effects (R)**, **Menu (Esc)**. Reduce effects
   removes grain, scanlines, the heartbeat pulse and flicker; it is on by default if the
-  system asks for reduced motion. No more than 3 flashes per second (there are none).
+  system asks for reduced motion. Banish glints are the only flashes and a limiter caps
+  them at 3 per second.
 - Ambient: the room is calibrated to about 6% *lightness* (CIE L* ≈ 6, relative luminance
   ≈ 0.0066 on the displayed frame). For a brighter room add `?ambient=0.02` (or `0.06`) to
   the laptop URL.
@@ -178,6 +200,12 @@ extra dependency) through both pages: mouse mode, a trial block with JSON export
 gun page with Chrome's fake camera (fail-closed phone view, no `<video>` in the page).
 `node test/helpers/decoration-report.js` prints detection with and without the plaques;
 `node test/helpers/ambient-shots.js` renders the ambient comparison into `evidence/screens/`.
+Step 4 adds P12 (aim interpolation), soul behaviour tests, a synthetic hand-track test of
+the One Euro filter, and transport tests. Two bugs present since Step 1 were found and
+fixed: the phone passed milliseconds to the One Euro filter, which expects seconds, so
+the filter did almost no smoothing (alpha ≈ 0.995 at 30 fps); and WebRTC signalling was
+double-wrapped, so the server dropped every offer/answer and P2P never connected (all
+earlier sessions ran on the WebSocket relay). The e2e now shows `transport: P2P` in Chrome.
 Headless Chrome is not a phone. Synthetic and headless results are NOT proof that real
 phones work. Evidence from real sessions (user-saved trial exports) belongs
 in `/evidence`; nothing there is generated or edited.

@@ -12,7 +12,10 @@ import { showScreen, placeAll } from './screens.js';
 import { SEAL_IDS, DEFAULT_DICTIONARY, isDictionary, sealLayout as computeSealLayout } from '../shared/seals.js';
 import { plaqueRects } from '../shared/plaque.js';
 import { createSealVisibility, onGunMessage as visOnGun, tick as visTick, sealOpacity } from '../shared/seal-visibility.js';
-import { createOil, stepOil, beamScale, isLow } from '../shared/oil.js';
+import { createOil, stepOil, beamScale, isLow, addOil } from '../shared/oil.js';
+import { AimInterp } from '../shared/aim-interp.js';
+import { FlashLimiter } from '../shared/flash-limit.js';
+import { SoulRenderer } from './souls-render.js';
 
 // Dictionary: default chosen by the synthetic comparison; ?dict=ARUCO overrides (configurable).
 const DICTIONARY = (() => {
@@ -32,6 +35,11 @@ const lantern = new LanternRoom(audio);
 const trial = new Trial();
 const room = new Room();
 const effects = new Effects();
+const souls = new SoulRenderer();
+const interp = new AimInterp();      // smooth phone aim on the laptop (visual only)
+const glints = new FlashLimiter();   // <= 3 bright glints per second
+let glintUntil = 0;
+let candleRect = null;
 
 // ---- state ----
 let screen = 'title';
@@ -55,7 +63,7 @@ let vis = createSealVisibility();
 let sealsDrawn = false;
 
 let oil = createOil(1);
-let game = { souls: 0, litSeconds: 0, shots: 0 };
+let game = { souls: 0, litSeconds: 0, shots: 0, snuffed: 0 };
 let blockActive = false;
 
 let roomCode = null;
@@ -68,6 +76,8 @@ function resize() {
   for (const c of [sceneCanvas, sealCanvas]) { c.width = W; c.height = H; }
   effects.resize(sctx, W, H);
   room.resize(W, H, (c) => effects.drawStatic(c)); // calibrate ambient against the displayed frame
+  souls.resize(W, H);
+  candleRect = null;
   placeAll(W, H);
   sealsDrawn = false;
   sendSeals();
@@ -200,6 +210,7 @@ function onGunMessage(msg) {
   if (!wasPaired && vis.paired) onPaired();
   if (msg.type === 'aim') {
     lastPhoneAim = { x: msg.x, y: msg.y, at: now };
+    interp.push(msg.t, msg.x, msg.y, now);
     phoneStats = { markers: msg.markers, fps: Math.round(msg.fps), lost: msg.lost, transport: transport.mode, rtt: transport.rtt };
   } else if (msg.type === 'shot') {
     processShot({ x: msg.x, y: msg.y, lost: msg.lost === true }, 'phone');
@@ -216,16 +227,14 @@ function sendMode() {
 }
 
 // ---------------------------------------------------------------- aim + shots
-function phoneAimFresh(now) { return lastPhoneAim && now - lastPhoneAim.at < 600; }
 function activeAim(now = performance.now()) {
   if (vis.paired) {
-    // paired: only the phone's fresh, valid aim counts (AIM LOST = beam off)
-    if (phoneAimFresh(now) && lastPhoneAim.x >= 0) return { x: lastPhoneAim.x, y: lastPhoneAim.y };
-    return null;
+    // paired: the phone's aim, drawn through the interpolation buffer (null = AIM LOST)
+    return interp.sample(now);
   }
   return mouseShutter ? null : mouseAim;
 }
-function aimLostNow(now) { return vis.paired && !(phoneAimFresh(now) && lastPhoneAim.x >= 0); }
+function aimLostNow(now) { return vis.paired && !interp.sample(now); }
 
 function processShot(shot, source) {
   if (mode === 'zero') {
@@ -239,8 +248,15 @@ function processShot(shot, source) {
 
   if (screen === 'play' && !menuOpen) {
     game.shots++;
-    const hit = lantern.shoot(aim, aspect);
-    if (hit) { game.souls++; updateHudText(); }
+    const r = lantern.shoot(aim);
+    if (r.type !== 'miss') souls.onEvent(r, aim);
+    if (r.type === 'banish') {
+      game.souls++;
+      oil = addOil(oil, r.oil);                     // a banished soul feeds the flame
+      if (glints.allow(performance.now())) glintUntil = performance.now() + 140;
+      updateHudText();
+    }
+    const hit = r.type !== 'miss';
     if (transport) transport.send({ type: 'result', hit, error: hit ? 0 : 100 });
   } else if (screen === 'calibrate' && mode === 'trial') {
     // ---- calibration test: the existing scored trial, unchanged ----
@@ -301,16 +317,26 @@ function goPlay() {
 
 function startGame() {
   oil = createOil(1);
-  game = { souls: 0, litSeconds: 0, shots: 0 };
+  game = { souls: 0, litSeconds: 0, shots: 0, snuffed: 0 };
   lantern.reset(aspect);
+  for (const p of souls.parts) p.live = false;
   updateHudText();
   if (vis.paired) goPlay(); else setScreen('pairing');
 }
 
 function gameOver() {
-  $('stat-souls').textContent = String(game.souls);
+  const f = lantern.field;
+  const score = f.score;
+  let best = 0;
+  try { best = Number(localStorage.getItem('ghostlight-best')) || 0; } catch {}
+  const isBest = score > best;
+  if (isBest) { best = score; try { localStorage.setItem('ghostlight-best', String(best)); } catch {} }
+  $('stat-souls').textContent = `${game.souls}  (${f.counts.wisp} wisp · ${f.counts.shade} shade · ${f.counts.lurker} lurker)`;
+  $('stat-score').textContent = String(score);
+  $('stat-best').textContent = isBest && score > 0 ? `${best} — a new best` : String(best);
   $('stat-time').textContent = `${Math.round(game.litSeconds)} s`;
   $('stat-shots').textContent = String(game.shots);
+  $('stat-snuffed').textContent = String(game.snuffed);
   setScreen('gameover');
 }
 
@@ -450,15 +476,35 @@ function frame(t) {
     renderTrial(activeAim(t0));
   } else if (screen === 'play') {
     const aim = activeAim(t0);
+    const beamRh = BEAM_RADIUS_H * lantern.flicker * beamScale(oil.level);
     if (!paused) {
       const beamOn = !!aim;
       oil = stepOil(oil, dt * (beamOn ? OIL_RATE : 1), beamOn);
       if (beamOn) game.litSeconds += dt;
-      lantern.update(dt, aim, aspect);
+      for (const e of lantern.update(dt, aim, aspect, beamRh)) {
+        souls.onEvent(e, aim);
+        if (e.type === 'snuff') { oil = addOil(oil, -e.amount); game.snuffed++; toast('A Lurker snuffed your flame'); }
+      }
+      souls.update(dt, lantern.field);
       if (oil.gameOver) gameOver();
     }
-    const beamR = BEAM_RADIUS_H * H * lantern.flicker * beamScale(oil.level);
-    room.render(sctx, mode === 'zero' ? null : aim, beamR, lantern);
+    const beamR = beamRh * H;
+    const shown = mode === 'zero' ? null : aim;
+    lastShown = shown;
+    const tSec = t0 / 1000;
+    room.render(sctx, shown, beamR, (bc, sx, sy) => {
+      room.drawPortraitEyes(bc, sx, sy, shown, tSec);
+      souls.drawInBeam(bc, sx, sy, lantern.field, shown, tSec);
+    });
+    souls.drawOverlay(sctx, lantern.field, shown, beamR, tSec, reduceEffects);
+    if (shown && t0 < glintUntil) {
+      // a brief warm glint at the lantern on a banish (rate-limited to <= 3 per second)
+      sctx.globalCompositeOperation = 'lighter';
+      sctx.globalAlpha = 0.35 * (glintUntil - t0) / 140;
+      sctx.drawImage(room.glow, shown.x * W - beamR * 0.5, shown.y * H - beamR * 0.5, beamR, beamR);
+      sctx.globalAlpha = 1;
+      sctx.globalCompositeOperation = 'source-over';
+    }
     if (mode === 'zero') renderZero();
     effects.draw(sctx, paused ? 0 : dt, { reduce: reduceEffects, proximity: lantern.proximity });
     updateHud(t0);
@@ -467,8 +513,8 @@ function frame(t) {
     const flicker = reduceEffects ? 1 : 0.95 + 0.04 * Math.sin(t / 110) * Math.sin(t / 47) + 0.015 * (Math.random() - 0.5);
     let cx = null, cy = null;
     if (screen === 'title') {
-      const r = $('candle').getBoundingClientRect();
-      cx = r.left + r.width / 2; cy = r.top + r.height * 0.4;
+      if (!candleRect) candleRect = $('candle').getBoundingClientRect(); // layout read once, not per frame
+      cx = candleRect.left + candleRect.width / 2; cy = candleRect.top + candleRect.height * 0.4;
       drawCandle($('candle'), t / 1000, flicker);
     }
     room.renderCandleLit(sctx, cx, cy, flicker);
@@ -549,6 +595,17 @@ function bindInput() {
   document.addEventListener('fullscreenchange', () => resize());
 }
 
+// ---------------------------------------------------------------- test hook (?e2e=1 only)
+// Read-only view for the browser check (smoothness, P2P, souls). Absent in normal use.
+let lastShown = null;
+if (new URLSearchParams(location.search).has('e2e')) {
+  window.__gl = {
+    shown: () => lastShown, raw: () => lastPhoneAim, transport: () => transport && transport.mode,
+    souls: () => lantern.field.souls.map((s) => ({ id: s.id, type: s.type, x: s.x, y: s.y, state: s.state, alpha: s.alpha, lit: s.lit })),
+    score: () => lantern.field.score, oil: () => oil.level, setOil: (v) => { oil = createOil(v); },
+    spawn: (type) => { const s = lantern.field.spawn(type); return s && { x: s.x, y: s.y }; },
+  };
+}
 // ---------------------------------------------------------------- boot
 async function boot() {
   setReduce(reduceEffects);
