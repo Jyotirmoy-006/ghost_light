@@ -11,8 +11,13 @@ const PEER_RTT_WINDOW = 10;
 export class Transport {
   // onJoinError(reason): the server refused the join (e.g. 'room-has-host'); the transport
   // stops reconnecting so the caller can recover (the host takes a fresh room).
-  constructor({ room, role, onMessage, onModeChange, onJoinError, log = () => {} }) {
+  // retryJoin (R113, the gun): a refused join is reported but retried with backoff (a stale
+  // gun slot frees itself when the server drops the silent socket). onJoined: join accepted.
+  constructor({ room, role, onMessage, onModeChange, onJoinError, onJoined, retryJoin = false, log = () => {} }) {
     this.onJoinError = onJoinError || null;
+    this.onJoined = onJoined || null;
+    this.retryJoin = retryJoin;
+    this.refusals = 0;
     this.room = room;
     this.role = role; // 'host' | 'gun'
     this.onMessage = onMessage || (() => {});
@@ -65,7 +70,7 @@ export class Transport {
     ws.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
-      if (msg.type === 'joined') this._startPeerPing();
+      if (msg.type === 'joined') { this.refusals = 0; this._startPeerPing(); if (this.onJoined) this.onJoined(); }
       if (msg.type === 'joined' && !this.forceRelay) {
         if (this.role === 'gun') {
           // fresh PC, then ask the host for an offer (existing `rtc` message, kind need-offer)
@@ -81,10 +86,16 @@ export class Transport {
       if (msg.type === 'relay') this._handleRelay(msg.payload);
       if (msg.type === 'pong') this.rtt = performance.now() - msg.t;
       if (msg.type === 'error' && this.onJoinError) {
-        // refused join: do not retry the same room forever
-        this.closed = true;
-        this._stopPing();
-        this.onJoinError(String(msg.reason || 'error'));
+        if (this.retryJoin) {
+          // the gun: report why, then let onclose reconnect with a growing delay
+          this.refusals++;
+          this.onJoinError(String(msg.reason || 'error'), this.refusals);
+        } else {
+          // the host: refused join: do not retry the same room forever
+          this.closed = true;
+          this._stopPing();
+          this.onJoinError(String(msg.reason || 'error'));
+        }
       }
     };
     ws.onclose = () => {
@@ -92,7 +103,7 @@ export class Transport {
       this._stopPeerPing();
       if (this.closed) return;
       // automatic reconnect with backoff
-      const delay = Math.min(8000, 500 + Math.random() * 1000);
+      const delay = Math.min(this.refusals ? 4000 : 8000, 500 * Math.pow(1.5, Math.min(this.refusals, 6)) + Math.random() * 1000);
       this.log(`ws closed, reconnecting in ${delay | 0}ms`);
       setTimeout(() => { if (!this.closed) this._openWs(); }, delay);
     };

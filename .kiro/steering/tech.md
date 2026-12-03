@@ -27,7 +27,8 @@ inclusion: always
   gun answers (or announces itself on join) with "need-offer", and only then does the host
   create an offer. Peer round trip is measured with the existing ping/pong payloads.
 - Message size limit, validation and basic rate limiting at the server. One host and one gun
-  per room; messages never cross rooms; rooms are cleaned up.
+  per room; messages never cross rooms; rooms are cleaned up. A socket silent for 15 s is
+  dropped (clients ping every second), so a frozen phone page never holds the gun slot.
 - Camera access needs a secure context. Handle denied permission and non-HTTPS with clear
   messages. Vibration is optional and feature-detected.
 - Mouse mode: the full laptop experience must also work with mouse aim and click, no phone.

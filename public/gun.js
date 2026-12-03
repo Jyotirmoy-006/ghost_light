@@ -101,6 +101,16 @@ function connectTransport() {
     room: state.room, role: 'gun',
     onMessage: onHostMessage,
     onModeChange: () => updateDebug(),
+    retryJoin: true,
+    onJoined: () => { setConnMsg(''); },
+    onJoinError: (reason, n) => {
+      // R113: say why on the phone; the transport keeps retrying with backoff
+      setConnMsg(reason === 'room-has-gun'
+        ? `Another lantern is still bound to this room (an old tab or a locked phone). Close other Ghost Light tabs; retrying... (${n})`
+        : reason === 'no-such-room'
+          ? `Room ${state.room} not found: the laptop may have restarted. Retrying... (${n}). If this stays, scan the new QR code.`
+          : `Could not join (${reason}). Retrying... (${n})`);
+    },
     log: (...a) => console.info('[transport]', ...a),
   });
   state.transport.connect();
@@ -147,6 +157,16 @@ function tone(hit) {
     o.connect(g).connect(ac.destination);
     o.start(t); o.stop(t + 0.2);
   } catch {}
+}
+
+// Connection message (R113): shown in the hint line, ahead of any tracking hint.
+function setConnMsg(text) {
+  state.connMsg = text;
+  state.hintText = '';            // force the hint line to refresh
+  const el = $('track-hint');
+  if (text) { el.textContent = text; el.hidden = false; state.hintText = text; }
+  else { el.textContent = ''; el.hidden = true; }
+  updateDebug();
 }
 
 function zeroHint() { return state.zeroInvalidated ? 'Camera changed: re-zero (laptop: Zero aim)' : ''; }
@@ -414,7 +434,7 @@ function sendAimLost(t) {
 // element never takes pointer events (it cannot block the trigger).
 function updateTrackHint(accepted, rejected) {
   const { hints } = trackingHints({ accepted, rejected, detectionMs: state.detectionMs, highRes: state.highRes, aimLive: state.aimLive });
-  const text = hints.length ? hints[0].text : '';
+  const text = state.connMsg || (hints.length ? hints[0].text : '');
   if (text !== state.hintText) {
     state.hintText = text;
     const el = $('track-hint');
@@ -539,7 +559,7 @@ function debugLines() {
     `hint: ${state.hintText || 'none'}`,
     `tracking fps: ${state.trackingFps.toFixed(1)}`,
     `detection ms: ${state.detectionMs.toFixed(1)}`,
-    `transport: ${tr ? tr.mode : '—'}`,
+    `transport: ${tr ? tr.mode : '—'}${state.connMsg ? ' (NOT JOINED: ' + state.connMsg + ')' : ''}`,
     `peer rtt (median of last ${tr ? tr.peerRtts.length : 0}): ${tr && tr.peerRtt != null ? tr.peerRtt.toFixed(1) + ' ms' : 'NOT MEASURED'}`,
     `server rtt: ${tr && tr.rtt != null ? tr.rtt.toFixed(1) : '?'} ms`,
     `last shot round trip: ${state.lastShotRtt != null ? state.lastShotRtt.toFixed(1) + ' ms' : 'none yet'}`,

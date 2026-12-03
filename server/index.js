@@ -126,6 +126,7 @@ wss.on('connection', (ws, req) => {
   let joined = null; // {roomCode, role}
   const id = nextId++;
   ws.id = id;
+  ws.lastSeen = Date.now();   // R112: refreshed by every message (clients ping every second)
   const conn = {
     id,
     role: null,
@@ -151,6 +152,7 @@ wss.on('connection', (ws, req) => {
   }
 
   ws.on('message', (data, isBinary) => {
+    ws.lastSeen = Date.now();
     if (isBinary) return;
     if (data.length > MAX_MESSAGE_BYTES) { ws.close(1009); return; }
     if (!rooms.allowMessage(id)) return; // rate limited: drop
@@ -185,6 +187,22 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 rooms.startSweepTimer();
+
+// R112: drop sockets that have gone silent. A phone that locks its screen or switches apps
+// freezes the page; its TCP connection can stay open for minutes and would keep holding the
+// room's gun slot, so the re-opened phone was refused ('room-has-gun') forever. Live
+// clients ping once a second, so 15 s of silence means the page is gone or frozen.
+const IDLE_MS = (() => { const v = Number(process.env.GL_IDLE_MS); return v >= 500 && v <= 600000 ? v : 15000; })();
+const idleTimer = setInterval(() => {
+  const now = Date.now();
+  for (const ws of wss.clients) {
+    if (now - (ws.lastSeen || 0) > IDLE_MS) {
+      rooms.leave(ws.id);          // free the slot at once, even before the close completes
+      try { ws.terminate(); } catch {}
+    }
+  }
+}, Math.min(5000, Math.max(250, IDLE_MS / 3)));
+if (typeof idleTimer.unref === 'function') idleTimer.unref();
 
 server.listen(PORT, () => {
   console.log(`Ghost Light listening on http://localhost:${PORT}`);

@@ -337,3 +337,10 @@ real-phone result is claimed.)
 - R111 (P18–P22): rewind always in [0, 250]; a null or stale aim never hits; zero delay =
   old behaviour; deterministic with a seed; a ghost that moved away after the shot time is
   still hit when the delay is within the clamp, and never beyond it.
+### Reconnection (bug: "connected once, then never again")
+- R112: The server drops a WebSocket that has sent nothing for 15 s (live clients ping every
+  second; a frozen or killed phone page stops). Its room slot is freed, so a re-opened or
+  re-scanned phone can join. P9 is unchanged: while the first gun is alive a second gun is
+  still rejected.
+- R113: The gun keeps retrying a refused join ('room-has-gun', 'no-such-room') with backoff
+  and shows a plain message on the phone saying why and what to do; it clears once joined.

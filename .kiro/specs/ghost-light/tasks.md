@@ -93,3 +93,4 @@ Tick a task only after its check passes.
 - [x] T72 Phone: pointerdown, vibrate, local pulse, HIT/MISS tone, shot round trip (R108, R109)
 - [x] T73 shared/lag-comp.js + host integration + P18–P22 (R110, R111)
 - [x] T74 Verify: npm test, audit, e2e, npm start, /health / /gun; reticle screenshots; local commit (no push)
+- [x] T75 Reconnection fix: server idle timeout 15 s (R112), gun retries refused joins with a visible reason (R113); smoke test
