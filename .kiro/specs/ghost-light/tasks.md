@@ -103,3 +103,7 @@ Tick a task only after its check passes.
 - [x] T78 gun.js: sheet open/close, Phone view remembered, status pill text (R115, R117)
 - [x] T79 e2e: zone sizes, no scroll, sheet controls tappable, privacy checks unchanged (R114–R119)
 - [x] T80 Verify: npm test, audit, e2e, phone screenshot; commit; push; Render live
+- [x] T81 Steering + spec updated FIRST (R120–R122)
+- [x] T82 shared/lag-comp.js ClockOffset + shotWindow + windowTimes; souls.shoot takes a list (R120, R121)
+- [x] T83 host: per-shot window, debug line; test/step7.test.js P23–P26 (R122)
+- [x] T84 Verify: npm test, audit, e2e; commit; push; Render live

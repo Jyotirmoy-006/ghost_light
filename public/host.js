@@ -19,7 +19,7 @@ import { SoulRenderer } from './souls-render.js';
 import { loadTextures } from './room.js';
 import { AimSmoother } from './aim-smoother.js';
 import { Reticle } from './reticle.js';
-import { GhostHistory, rewindMs, oneWayFromRtts } from '../shared/lag-comp.js';
+import { GhostHistory, oneWayFromRtts, ClockOffset, shotWindow, windowTimes } from '../shared/lag-comp.js';
 import { RETICLE_SIZE_MIN, RETICLE_SIZE_MAX } from '../shared/progress.js';
 import { Hints } from './hints.js';
 import { OIL_DEFAULTS } from '../shared/oil.js';
@@ -64,7 +64,9 @@ const interp = new AimInterp();      // Step 4 interpolation: kept for diagnosti
 const smoother = new AimSmoother();  // Step 6 (R98): the beam + reticle render from this (visual only)
 const reticle = new Reticle();       // Step 6 (R105–R107)
 const ghostHist = new GhostHistory(); // Step 6 (R110): ~600 ms of per-frame ghost positions
-let lastComp = { rewind: 0, oneWay: 0, display: 0, rewound: false };
+let lastComp = { rewind: 0, near: 0, oneWay: 0, display: 0, rewound: false, parts: null };
+const phoneClock = new ClockOffset();  // Step 7b (R121): phone->host clock offset from aim packets
+let lastDetectionMs = 0;
 const glints = new FlashLimiter();   // <= 3 bright glints per second
 let glintUntil = 0;
 let candleRect = null;
@@ -233,6 +235,7 @@ async function makeQr(text) {
 
 function onPaired() {
   document.body.dataset.pairedAt = String(performance.now());
+  phoneClock.clear();   // a newly bound phone has its own clock
   if (screen === 'pairing') {
     $('pair-h').textContent = 'Lantern bound';
     $('pair-h').classList.add('bound');
@@ -253,11 +256,13 @@ function onGunMessage(msg) {
   if (!wasPaired && vis.paired) onPaired();
   if (msg.type === 'aim') {
     lastPhoneAim = { x: msg.x, y: msg.y, at: now };
+    phoneClock.push(msg.t, now);
+    if (Number.isFinite(msg.ms)) lastDetectionMs = msg.ms;
     interp.push(msg.t, msg.x, msg.y, now);
     if (msg.x < 0 || msg.y < 0) smoother.lost(); else smoother.push(msg.x, msg.y, now);
     phoneStats = { markers: msg.markers, fps: Math.round(msg.fps), lost: msg.lost, transport: transport.mode, rtt: transport.rtt };
   } else if (msg.type === 'shot') {
-    processShot({ x: msg.x, y: msg.y, lost: msg.lost === true }, 'phone');
+    processShot({ x: msg.x, y: msg.y, lost: msg.lost === true, t: msg.t }, 'phone');
   } else if (msg.type === 'zero') {
     mode = prevMode === 'zero' ? 'lantern' : prevMode;
     toast(`Zeroed (${msg.x.toFixed(3)}, ${msg.y.toFixed(3)})`);
@@ -280,17 +285,19 @@ function activeAim(now = performance.now()) {
 }
 function aimLostNow(now) { return vis.paired && !smoother.sample(now); }
 
-// Lag compensation for a GAME shot (R110): where each soul was `rewind` ms ago.
-// Mouse shots have no network or smoothing delay: rewind 0 (= the uncompensated result).
-function compensatedPast(source, now) {
-  if (source !== 'phone') { lastComp = { rewind: 0, oneWay: 0, display: 0, rewound: false }; return null; }
-  const oneWay = oneWayFromRtts(transport ? transport.peerRtts : []);
+// Lag compensation for a GAME shot (R110, Step 7b R120/R121): the shot is tested against every
+// recorded ghost position across the window of what the player could have seen, from the
+// laptop reticle at tap time (near) back to the laptop as the phone camera captured it (far).
+// Mouse shots have no network or smoothing delay: no rewind (= the uncompensated result).
+function compensatedPast(source, now, shotT) {
+  if (source !== 'phone') { lastComp = { rewind: 0, near: 0, oneWay: 0, display: 0, rewound: false, parts: null }; return null; }
+  const peerOneWay = oneWayFromRtts(transport ? transport.peerRtts : []);
   const display = smoother.displayDelayMs();
-  const rewind = rewindMs(oneWay, display);
-  lastComp = { rewind, oneWay, display, rewound: false };
-  return rewind > 0 ? ghostHist.positionsAt(now - rewind) : null;
+  const w = shotWindow({ hostNow: now, shotT, offset: phoneClock.value(), peerOneWay, detectionMs: lastDetectionMs, display });
+  lastComp = { rewind: w.far, near: w.near, oneWay: w.oneWay, display, rewound: false, parts: w.parts };
+  if (w.far <= 0) return null;
+  return windowTimes(now, w.near, w.far).map((t) => ghostHist.positionsAt(t));
 }
-
 // A lit, hittable soul under the reticle (never reveals an unlit ghost).
 function hotUnder(aim) {
   if (!aim) return false;
@@ -314,7 +321,7 @@ function processShot(shot, source) {
   if (screen === 'play' && !menuOpen && run && run.phase === 'night') {
     game.shots++;
     const now = performance.now();
-    const r = lantern.shoot(aim, compensatedPast(source, now));
+    const r = lantern.shoot(aim, compensatedPast(source, now, shot.t));
     lastComp.rewound = !!r.rewound;
     reticle.shot(aim, r.type !== 'miss', now);
     if (r.type === 'miss') {
@@ -753,7 +760,7 @@ function updateDebug() {
     `ambient luminance ${room.ambientLuminance != null ? room.ambientLuminance.toFixed(3) : '?'}`,
     `oil ${(oil.level * 100).toFixed(1)}%  souls ${game.souls}`,
     `quality ${governor.settings.label} (auto)  textures ${room.textures ? 'CC0 photo' : 'code-drawn'}`,
-    `peer rtt ${transport && transport.peerRtt != null ? transport.peerRtt.toFixed(1) + ' ms (median of ' + transport.peerRtts.length + ')' : 'NOT MEASURED'}  last shot rewind ${lastComp.rewind.toFixed(0)} ms (one-way ${lastComp.oneWay.toFixed(0)} + display ${lastComp.display.toFixed(0)})${lastComp.rewound ? ' hit via rewind' : ''}`,
+    `peer rtt ${transport && transport.peerRtt != null ? transport.peerRtt.toFixed(1) + ' ms (median of ' + transport.peerRtts.length + ')' : 'NOT MEASURED'}  last shot window ${lastComp.near.toFixed(0)}-${lastComp.rewind.toFixed(0)} ms (one-way ${lastComp.oneWay.toFixed(0)}${lastComp.parts ? ` + look-back ${lastComp.parts.lookback} + detection ${lastComp.parts.detection.toFixed(0)} + camera ~${lastComp.parts.capture} + display ~${lastComp.parts.display} + band ${lastComp.parts.band}` : ` + display ${lastComp.display.toFixed(0)}`})${lastComp.rewound ? ' hit via rewind' : ''}`,
     run ? `run ${run.diff.label}${run.daily ? ' daily' : ''}  night ${run.night} ${run.phase}  chain ${run.chain} x${run.multiplier()}  charms ${run.charms.length}` : 'no run',
     vis.paired ? `phone ${phoneStats.transport} ${phoneStats.fps}fps markers ${phoneStats.markers} lost ${phoneStats.lost} rtt ${phoneStats.rtt != null ? phoneStats.rtt | 0 : '?'}ms` : 'mouse mode (no gun paired)',
     `dictionary ${DICTIONARY}`,

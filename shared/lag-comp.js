@@ -26,6 +26,64 @@ export function oneWayFromRtts(samples) {
   return m / 2;
 }
 
+// ---------------------------------------------------------------- Step 7b (R120, R121)
+// What the player saw when they tapped is older than the network delay alone:
+//   reticle on the laptop  -> the ghost at tap time          (rewind = the shot's one-way delay)
+//   phone view on the gun  -> the laptop as the camera saw it (+ 80 ms look-back + detection
+//                             + camera capture + laptop display)
+// A shot is tested across that whole window. The two estimates below are assumptions, not
+// measurements; the band absorbs their error. Everything stays clamped to [0, MAX_REWIND_MS].
+export const SHOT_LOOKBACK_MS = 80;       // the aim-history rule (touch time − 80 ms)
+export const CAPTURE_EST_MS = 60;         // phone camera capture → frame available (estimate)
+export const DISPLAY_EST_MS = 25;         // laptop render → pixels on the panel (estimate)
+export const BAND_MS = 40;                // slack for estimate error
+export const WINDOW_STEP_MS = 16;
+const clampRewind = (v) => (fin(v) ? Math.min(MAX_REWIND_MS, Math.max(0, v)) : 0);
+
+// Phone→host clock offset: sliding minimum of (host receive time − phone time). The minimum
+// is the true offset plus the smallest one-way delay seen. A restarted phone clock (seq back to
+// 1, performance.now() reset) shows up as a jump; the window forgets the old value.
+export class ClockOffset {
+  constructor(size = 120) { this.size = size; this.v = []; }
+  push(phoneT, hostT) {
+    if (!fin(phoneT) || !fin(hostT)) return;
+    const d = hostT - phoneT;
+    if (this.v.length && Math.abs(d - this.value()) > 60000) this.v = [];  // clock restart
+    this.v.push(d);
+    if (this.v.length > this.size) this.v.shift();
+  }
+  value() { if (!this.v.length) return null; let m = Infinity; for (const d of this.v) if (d < m) m = d; return m; }
+  clear() { this.v = []; }
+}
+
+// The rewind window for one phone shot. Returns { near, far, oneWay, parts } in ms.
+// shotT: the shot's phone time; offset: ClockOffset.value() or null; peerOneWay: from RTTs;
+// detectionMs: the aim's detection time; display: the laptop render delay (Step 6 fallback).
+export function shotWindow({ hostNow, shotT, offset, peerOneWay, detectionMs, display } = {}) {
+  const pw = fin(peerOneWay) && peerOneWay > 0 ? peerOneWay : 0;
+  if (!fin(offset) || !fin(shotT) || !fin(hostNow)) {
+    const r = rewindMs(pw, display);                    // Step 6 behaviour
+    return { near: r, far: r, oneWay: pw, parts: null };
+  }
+  const excess = Math.max(0, hostNow - (shotT + offset));
+  const oneWay = excess + pw;
+  const det = fin(detectionMs) && detectionMs > 0 ? Math.min(detectionMs, 150) : 0;
+  const near = clampRewind(oneWay);
+  const far = clampRewind(oneWay + SHOT_LOOKBACK_MS + det + CAPTURE_EST_MS + DISPLAY_EST_MS + BAND_MS);
+  return { near, far, oneWay, parts: { lookback: SHOT_LOOKBACK_MS, detection: det, capture: CAPTURE_EST_MS, display: DISPLAY_EST_MS, band: BAND_MS } };
+}
+
+// Host times to test across the window (now − near ... now − far), one per WINDOW_STEP_MS.
+export function windowTimes(now, near, far, step = WINDOW_STEP_MS) {
+  const a = clampRewind(near), b = clampRewind(far);
+  const lo = Math.min(a, b), hi = Math.max(a, b), out = [];
+  if (!fin(now)) return out;
+  if (hi <= 0) return out;
+  for (let r = lo; r < hi; r += step) out.push(now - r);
+  out.push(now - hi);
+  return out;
+}
+
 // Ring buffer of frames: { t, n, ids[], xs[], ys[] }, preallocated (no per-frame allocation).
 export class GhostHistory {
   constructor({ capacity = 192, maxSouls = 8, spanMs = HISTORY_MS } = {}) {

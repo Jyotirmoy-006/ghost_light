@@ -257,10 +257,13 @@ export class SoulField {
     for (const s of this.souls) {
       if (s.state === 'banishing' || s.state === 'gone' || s.alpha < 0.5 || s.blink > 0) continue;
       let d = dist(aim.x, aim.y, s.x, s.y, this.aspect), was = false;
-      const p = past && past.get ? past.get(s.id) : null;
-      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
-        const dp = dist(aim.x, aim.y, p.x, p.y, this.aspect);
-        if (dp < d) { d = dp; was = true; }
+      // Step 7b: past may be one Map (Step 6) or a list of Maps across the rewind window
+      for (const m of Array.isArray(past) ? past : [past]) {
+        const p = m && m.get ? m.get(s.id) : null;
+        if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+          const dp = dist(aim.x, aim.y, p.x, p.y, this.aspect);
+          if (dp < d) { d = dp; was = true; }
+        }
       }
       if (d <= s.r && d < bd) { best = s; bd = d; viaPast = was; }
     }

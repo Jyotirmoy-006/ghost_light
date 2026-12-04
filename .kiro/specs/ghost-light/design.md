@@ -143,3 +143,10 @@ bottom-left, and the Phone view toggle to the bottom-right. Settings are a botto
 (fixed, with a dim backdrop) holding the existing buttons and select; gun.js only adds
 open/close and remembers the Phone view choice. The status pill reuses #aim-lost (TRACKING in
 lantern amber, AIM LOST / MISS bone on blood, HIT amber) and #tracking-glow as a dot.
+## Step 7b — fair phone shots (R120–R122)
+`shared/lag-comp.js` gains `ClockOffset` (sliding minimum of host − phone time over the last
+120 aim packets) and `shotWindow()` (near/far rewinds, clamped) plus `windowTimes()` (one
+time per ~16 ms across the window). `SoulField.shoot(aim, past)` accepts one Map (Step 6) or
+an array of Maps; a soul is hit if the aim is within its radius now or at any listed time.
+The host passes the shot's phone time `t` (already in the validated shot message) and the
+last aim's detection time. The debug overlay prints the window and its parts.

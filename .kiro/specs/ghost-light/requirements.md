@@ -365,3 +365,21 @@ real-phone result is claimed.)
   trigger.
 - R119: No change to tracking maths, aim history, protocol, shot timing, the privacy mask or
   the trial. Element ids used by the code and tests are kept.
+### Step 7b — fair phone shots (bug: "crosshair on the ghost, it doesn't die; aiming where it is going kills it")
+- R120: The rewind must cover the real age of what the player saw. A phone game shot is tested
+  against each ghost NOW and at every recorded frame in a window [now − far, now − near]:
+  - near = the shot's own one-way delay (the player watching the laptop reticle sees the ghost
+    at tap time);
+  - far = near + the 80 ms shot look-back + the aim's detection time + a camera capture
+    estimate (60 ms) + a laptop display estimate (25 ms) + a 40 ms band for estimate error
+    (the player watching the phone view sees the laptop as the camera captured it).
+  Both are clamped to [0, 250] ms. Mouse shots and the calibration trial are never
+  compensated.
+- R121: The shot's one-way delay is measured per shot, without protocol changes: the host
+  keeps a sliding minimum of (host receive time − phone aim time) over recent aim packets as
+  the phone→host clock offset; one-way = (receive − shot time − offset) + the peer one-way
+  estimate. No aim packets yet → the Step 6 formula (peer one-way + display delay).
+- R122 (P23–P26): every tested time is within [0, 250] ms; the clock offset ignores garbage
+  and follows a restarted phone clock; a ghost moving at constant speed is hit when the aim
+  is where it was at the scene time (within the band) and the Step 6 formula is shown to miss
+  it; with zero delays the result equals the uncompensated behaviour.

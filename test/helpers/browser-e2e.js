@@ -467,9 +467,9 @@ async function main() {
     await b.eval(`window.__gl.reticleClock(null)`);
     check('reticle: a shot pulses at the registered point, then leaves a hit / miss marker (screenshots reticle-pulse, -hit-marker, -miss-marker)',
       (await b.eval(`window.__gl.reticle().shots`)) >= 2);
-    check('lag comp: a phone game shot rewinds within 0..250 ms (one-way from measured peer RTT + display delay)',
-      comp1.rewind >= 0 && comp1.rewind <= 250 && comp1.histFrames > 10,
-      `rewind ${comp1.rewind.toFixed(1)} ms = one-way ${comp1.oneWay.toFixed(1)} + display ${comp1.display.toFixed(1)}; peer rtt ${comp1.peerRtt != null ? comp1.peerRtt.toFixed(1) + ' ms (synthetic gun, localhost relay)' : 'NOT MEASURED'}; history ${comp1.histFrames} frames`);
+    check('lag comp: a phone game shot is tested across a window within 0..250 ms (per-shot one-way from the clock offset; + look-back, detection, camera, display, band)',
+      comp1.near >= 0 && comp1.near <= comp1.rewind && comp1.rewind <= 250 && comp1.histFrames > 10 && !!comp1.parts,
+      `window ${comp1.near.toFixed(1)}-${comp1.rewind.toFixed(1)} ms, one-way ${comp1.oneWay.toFixed(1)}, parts ${JSON.stringify(comp1.parts)}; peer rtt ${comp1.peerRtt != null ? comp1.peerRtt.toFixed(1) + ' ms (synthetic gun, localhost relay)' : 'NOT MEASURED'}; history ${comp1.histFrames} frames`);
     report.lagComp = comp1;
     // AIM LOST: no reticle, only the AIM LOST notice
     gunSim.setAim(-1, -1);

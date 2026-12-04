@@ -56,6 +56,9 @@ lantern beam. Ghosts are visible only inside the beam.
   view"): slim status bar, a large masked camera-view panel, the trigger in the thumb zone, and
   the settings moved into a sheet. Layout only. Untouchable: the same list as Step 6, plus the
   privacy mask rules (the camera view is still the masked Phone view, never the raw camera).
+- Step 7b: fair phone shots (bug report: a shot on the ghost misses, a shot where it is going
+  hits). The lag-compensation window now covers the real age of the aim (camera, detection,
+  look-back, network), still clamped to 250 ms. No new gameplay.
 
 ## Concept
 The player is alone in a dead house with an oil lantern. The four corner seals are wards
