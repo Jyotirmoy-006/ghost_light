@@ -56,7 +56,7 @@ const state = {
   markersSeen: 0,
   busy: false,           // drop frames rather than queue
   vibrate: 'vibrate' in navigator,
-  phoneView: false,
+  phoneView: store.get('phoneview', '0') === '1',  // Step 7: remembered, default off (R115)
   actualRes: '—',
   // Step 6: measurements behind the hints and the debug text
   accepted: [],          // [{id, hd, side}] of the last frame
@@ -178,6 +178,7 @@ function flashResult(hit) {
   const el = $('aim-lost');
   state.verdictUntil = performance.now() + VERDICT_MS;
   el.textContent = hit ? 'HIT' : 'MISS';
+  el.classList.remove('live');
   el.classList.toggle('hit', hit);       // lantern amber on dark
   el.classList.toggle('danger', !hit);   // bone on a blood plate (contrast >= 4.5:1)
   setTimeout(() => { state.verdictUntil = 0; updateTrackingGlow(); }, VERDICT_MS);
@@ -449,8 +450,9 @@ function updateTrackingGlow() {
   glow.classList.toggle('lost', !state.aimLive);
   if (state.verdictUntil && performance.now() < state.verdictUntil) return; // HIT/MISS still showing
   const lostEl = $('aim-lost');
-  lostEl.textContent = state.aimLive ? '' : 'AIM LOST';
+  lostEl.textContent = state.aimLive ? 'TRACKING' : 'AIM LOST';   // one status pill (R114)
   lostEl.classList.remove('hit');
+  lostEl.classList.toggle('live', state.aimLive);
   lostEl.classList.toggle('danger', !state.aimLive);
 }
 
@@ -504,7 +506,20 @@ function updateToggleLabels() {
   $('btn-hires').setAttribute('aria-pressed', String(state.highRes));
   $('btn-phoneview').textContent = `Phone view ${state.phoneView ? 'ON' : 'OFF'}`;
   $('btn-phoneview').setAttribute('aria-pressed', String(state.phoneView));
+  $('phone-view-wrap').hidden = !state.phoneView;
+  $('btn-debug').setAttribute('aria-pressed', String(!$('debug').hidden));
 }
+
+// ---- settings sheet (Step 7, R117): Done, a tap outside the card, or Escape closes it ----
+function setSheet(open) {
+  $('settings').hidden = !open;
+  $('btn-settings').setAttribute('aria-expanded', String(open));
+  if (open) $('btn-hires').focus(); else $('btn-settings').focus();
+}
+$('btn-settings').onclick = () => setSheet($('settings').hidden);
+$('btn-settings-done').onclick = () => setSheet(false);
+$('settings').addEventListener('pointerdown', (e) => { if (e.target === $('settings')) { e.preventDefault(); setSheet(false); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('settings').hidden) setSheet(false); });
 
 $('btn-hires').onclick = async () => {
   state.highRes = !state.highRes;
@@ -521,7 +536,7 @@ $('camera-select').onchange = async (e) => {
 
 $('btn-phoneview').onclick = () => {
   state.phoneView = !state.phoneView;
-  $('phone-view-wrap').hidden = !state.phoneView;
+  store.set('phoneview', state.phoneView ? '1' : '0');
   if (!state.phoneView) {
     state.lastFrame = null;
     const cv = $('phone-view');
@@ -533,6 +548,7 @@ $('btn-phoneview').onclick = () => {
 $('btn-debug').onclick = () => {
   const d = $('debug');
   d.hidden = !d.hidden;
+  updateToggleLabels();
   updateDebug();
 };
 

@@ -95,3 +95,11 @@ Tick a task only after its check passes.
 - [x] T73 shared/lag-comp.js + host integration + P18–P22 (R110, R111)
 - [x] T74 Verify: npm test, audit, e2e, npm start, /health / /gun; reticle screenshots; local commit (no push)
 - [x] T75 Reconnection fix: server idle timeout 15 s (R112), gun retries refused joins with a visible reason (R113); smoke test
+
+## Step 7 — phone UI cleanup (tick only after the check passes)
+
+- [x] T76 Steering + spec updated FIRST (R114–R119)
+- [x] T77 gun.html + styles: status bar, camera panel, trigger zone, settings sheet, safe areas (R114–R118)
+- [x] T78 gun.js: sheet open/close, Phone view remembered, status pill text (R115, R117)
+- [x] T79 e2e: zone sizes, no scroll, sheet controls tappable, privacy checks unchanged (R114–R119)
+- [x] T80 Verify: npm test, audit, e2e, phone screenshot; commit; push; Render live

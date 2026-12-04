@@ -344,3 +344,24 @@ real-phone result is claimed.)
   still rejected.
 - R113: The gun keeps retrying a refused join ('room-has-gun', 'no-such-room') with backoff
   and shows a plain message on the phone saying why and what to do; it clears once joined.
+### Step 7 — phone UI cleanup (layout only; user request: "clean, more space for camera view")
+- R114: The phone page is three zones that fit the screen with no scrolling (100dvh, safe-area
+  insets, viewport-fit=cover): a slim status bar (title, ONE status pill showing TRACKING /
+  AIM LOST / HIT / MISS, and a settings button), a camera-view panel filling the space between,
+  and the trigger at the bottom in the thumb zone.
+- R115: The camera-view panel IS the masked Phone view. Privacy rules are unchanged: only the
+  same-frame screen-quad pixels are drawn, everything else is black, AIM LOST when there is no
+  reliable solution, the capture video is never in the DOM. On a 412x915 phone the panel is at
+  least 45% of the viewport height; the canvas keeps its aspect (object-fit: contain). The
+  Phone view toggle is a button on the panel; the choice is remembered; default OFF (keeps the
+  faster worker readback path). When off, the panel shows only text, never camera pixels.
+- R116: The trigger is at least 22% of the viewport height and at least 140 px tall, nearly
+  full width, and never covered while the settings sheet is closed.
+- R117: HD, camera, rotation, Debug and Copy debug text live in a settings sheet opened by a
+  settings button (>= 44 px). The sheet closes with Done, a tap outside it, or Escape. Every
+  control in it is >= 44 px tall and tappable while it is open. Settings keep their behaviour.
+- R118: The tracking hint / connection message is one line at the top of the camera panel and
+  the debug text sits inside the panel; both are pointer-events: none and never cover the
+  trigger.
+- R119: No change to tracking maths, aim history, protocol, shot timing, the privacy mask or
+  the trial. Element ids used by the code and tests are kept.

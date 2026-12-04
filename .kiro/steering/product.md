@@ -52,6 +52,10 @@ lantern beam. Ghosts are visible only inside the beam.
   compensation (ghost rewind, clamped 0–250 ms). No new gameplay, screens, progression or
   art. Untouchable: tracking maths, aim-history rules, protocol validation, the trial's
   hit-testing and exports.
+- Step 7 (current): phone UI cleanup only, from user feedback ("clean, more space for camera
+  view"): slim status bar, a large masked camera-view panel, the trigger in the thumb zone, and
+  the settings moved into a sheet. Layout only. Untouchable: the same list as Step 6, plus the
+  privacy mask rules (the camera view is still the masked Phone view, never the raw camera).
 
 ## Concept
 The player is alone in a dead house with an oil lantern. The four corner seals are wards

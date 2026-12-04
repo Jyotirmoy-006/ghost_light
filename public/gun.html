@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#040506">
 <title>Ghost Light — Gun</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/styles.css">
@@ -20,36 +21,59 @@
     </div>
   </div>
 
-  <div class="gun-top">
-    <p class="gun-title">GHOST LIGHT</p>
-    <div id="tracking-glow" class="tracking-glow"></div>
-    <div id="aim-lost" class="aim-lost"></div>
-    <div id="zero-line" class="zero-line"></div>
-    <div id="mode-line" class="mono" style="font-size:11px;color:#9aa08f"></div>
+  <!-- Zone 1: slim status bar (R114) -->
+  <header class="gun-bar">
+    <span class="gun-title">GHOST LIGHT</span>
+    <div class="gun-status" role="status" aria-live="polite">
+      <span id="tracking-glow" class="tracking-glow" aria-hidden="true"></span>
+      <span id="aim-lost" class="aim-lost"></span>
+    </div>
+    <button id="btn-settings" class="icon-btn" aria-label="Settings" aria-expanded="false" aria-controls="settings">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>
+      </svg>
+    </button>
+  </header>
+  <div class="gun-sub">
+    <span id="zero-line" class="zero-line"></span>
+    <span id="mode-line" class="mono mode-line"></span>
   </div>
 
-  <div class="gun-actions">
-    <button id="btn-hires" aria-pressed="false">HD OFF (1280x720)</button>
-    <button id="btn-phoneview" aria-pressed="false">Phone view OFF</button>
-    <button id="btn-debug">Debug</button>
-    <button id="btn-copy">Copy debug text</button>
-    <button id="btn-rot">Rot: auto</button>
-    <label class="cam-select">Camera
-      <select id="camera-select"><option value="">Rear camera (default)</option></select>
-    </label>
+  <!-- Zone 2: camera view = the masked Phone view (R115). Only same-frame screen-quad pixels. -->
+  <main id="cam-panel" class="cam-panel">
+    <div id="phone-view-wrap" class="phone-view-wrap" hidden>
+      <canvas id="phone-view" class="phone-view" width="72" height="128"></canvas>
+      <div id="phone-view-lost" class="phone-view-lost">AIM LOST</div>
+    </div>
+    <div id="cam-off" class="cam-off">
+      <p class="cam-off-h">Point at the laptop</p>
+      <p class="cam-off-p">Keep all four corner wards in view. Tap <em>Phone view</em> to see what the gun sees (only the laptop screen is shown).</p>
+    </div>
     <div id="track-hint" class="track-hint" role="status" aria-live="polite" hidden></div>
-  </div>
+    <div id="debug" class="mono" hidden></div>
+    <button id="btn-phoneview" class="cam-toggle" aria-pressed="false">Phone view</button>
+  </main>
 
-  <div id="debug" class="mono" hidden></div>
-
-  <!-- Masked phone view: only pixels inside the detected screen quad (same frame). -->
-  <div id="phone-view-wrap" class="phone-view-wrap" hidden>
-    <canvas id="phone-view" class="phone-view" width="72" height="128"></canvas>
-    <div id="phone-view-lost" class="phone-view-lost">AIM LOST</div>
-  </div>
-
+  <!-- Zone 3: trigger in the thumb zone (R116) -->
   <div class="gun-screen">
     <button id="trigger" aria-label="Trigger">FIRE</button>
+  </div>
+
+  <!-- Settings sheet (R117) -->
+  <div id="settings" class="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="settings-h">
+      <h2 id="settings-h">Settings</h2>
+      <div class="sheet-grid">
+        <button id="btn-hires" aria-pressed="false">HD OFF (1280x720)</button>
+        <button id="btn-rot">Rot: auto</button>
+        <label class="cam-select">Camera
+          <select id="camera-select"><option value="">Rear camera (default)</option></select>
+        </label>
+        <button id="btn-debug" aria-pressed="false">Debug</button>
+        <button id="btn-copy">Copy debug text</button>
+      </div>
+      <button id="btn-settings-done" class="big-btn sheet-done">Done</button>
+    </div>
   </div>
 
   <script type="module" src="/gun.js"></script>

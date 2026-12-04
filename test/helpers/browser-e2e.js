@@ -547,24 +547,44 @@ async function main() {
     await gun.waitFor(`typeof document.getElementById('begin').onclick === 'function'`, 8000, 50);
     await gun.clickSelector('#begin');
     await sleep(2500);
-    const tap = await gun.eval(`(() => { const out = [];
-      for (const id of ['btn-hires', 'btn-phoneview', 'btn-debug', 'btn-copy', 'btn-rot', 'camera-select', 'trigger']) {
+    const TAPPABLE = (ids) => `(() => { const out = [];
+      for (const id of ${JSON.stringify(ids)}) {
         const el = document.getElementById(id); const b = el.getBoundingClientRect();
+        if (b.height < 44) out.push(id + ' only ' + Math.round(b.height) + ' px tall');
         const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
         if (!(top === el || el.contains(top))) out.push(id + ' covered by ' + (top ? (top.id || top.className) : 'nothing'));
-      } return out; })()`);
-    check('gun: every control is tappable', tap.length === 0, tap.join('; ') || 'all ok');
+      } return out; })()`;
+    const openSheet = async () => { await gun.clickSelector('#btn-settings'); await gun.waitFor(`!document.getElementById('settings').hidden`, 2000, 20); };
+    const closeSheet = async () => { await gun.clickSelector('#btn-settings-done'); await gun.waitFor(`document.getElementById('settings').hidden`, 2000, 20); };
+    const tap = await gun.eval(TAPPABLE(['btn-settings', 'btn-phoneview', 'trigger']));
+    check('gun: main controls (settings, Phone view, trigger) tappable and >= 44 px with the sheet closed', tap.length === 0, tap.join('; ') || 'all ok');
+    // Step 7 layout (R114-R116): three zones, no scrolling, big camera panel, trigger in the thumb zone
+    const lay = await gun.eval(`(() => { const r = (id) => document.getElementById(id).getBoundingClientRect(), H = innerHeight;
+      const cam = r('cam-panel'), trg = r('trigger'), bar = document.querySelector('.gun-bar').getBoundingClientRect();
+      return { H, cam: Math.round(cam.height), camPct: +(cam.height / H * 100).toFixed(1), trg: Math.round(trg.height), trgPct: +(trg.height / H * 100).toFixed(1),
+        trgW: +(trg.width / innerWidth * 100).toFixed(1), order: bar.bottom <= cam.top + 1 && cam.bottom <= trg.top + 1, trgBottom: Math.round(H - trg.bottom),
+        scroll: document.scrollingElement.scrollHeight - H }; })()`);
+    check('gun layout: status bar, camera panel, trigger stacked; no scrolling', lay.order && lay.scroll <= 0, JSON.stringify(lay));
+    check('gun layout: camera panel >= 45% of the viewport height (412x915)', lay.camPct >= 45, `camera panel ${lay.cam} px = ${lay.camPct}%`);
+    check('gun layout: trigger >= 22% of the height and >= 140 px, near full width, at the bottom', lay.trgPct >= 22 && lay.trg >= 140 && lay.trgW >= 85 && lay.trgBottom <= 40, `trigger ${lay.trg} px = ${lay.trgPct}%, width ${lay.trgW}%, ${lay.trgBottom} px from the bottom`);
+    await openSheet();
+    const tapS = await gun.eval(TAPPABLE(['btn-hires', 'btn-rot', 'camera-select', 'btn-debug', 'btn-copy', 'btn-settings-done']));
+    check('gun settings sheet: HD, rotation, camera, Debug, Copy, Done all tappable and >= 44 px', tapS.length === 0, tapS.join('; ') || 'all ok');
+    await closeSheet();
+    await openSheet();
+    await gun.click(200, 40);   // a tap outside the card (above it) closes the sheet
+    check('gun settings sheet: closes with Done and with a tap outside', await gun.waitFor(`document.getElementById('settings').hidden`, 2000, 20));
     check('gun: AIM LOST shown as bone on a blood plate (contrast >= 4.5:1)', await gun.eval(`(() => { const e = document.getElementById('aim-lost'); return e.textContent === 'AIM LOST' && e.classList.contains('danger') && getComputedStyle(e).backgroundColor === 'rgb(140, 28, 28)'; })()`));
     check('gun: no <video> element in the DOM while capturing', (await gun.eval(`document.querySelectorAll('video').length`)) === 0);
     // P2P: the gun joined AFTER the host; it must still get a DataChannel (need-offer fix)
     const p2p = await hostC.waitFor(`window.__gl.transport() === 'P2P' ? 'P2P' : null`, 15000, 200);
     check('transport: WebRTC P2P connects when the gun joins after the host', p2p === 'P2P', `host transport ${p2p || await hostC.eval(`window.__gl.transport()`)}`);
-    await gun.clickSelector('#btn-debug'); await sleep(1500);
+    await openSheet(); await gun.clickSelector('#btn-debug'); await closeSheet(); await sleep(1500);
     const gdbg = await gun.eval(`document.getElementById('debug').innerText`);
     report.gunDebug = gdbg.split('\n').filter((l) => /tracking fps|detection|processing|transport/.test(l));
     check('gun: frames scheduled per camera frame; readback in the worker; tracking fps = detections/s',
       /scheduler (rVFC|rAF)/.test(gdbg) && /readback worker/.test(gdbg) && /tracking fps: \d/.test(gdbg), report.gunDebug.join(' | '));
-    await gun.clickSelector('#btn-debug');
+    await openSheet(); await gun.clickSelector('#btn-debug'); await closeSheet();
     await gun.clickSelector('#btn-phoneview'); await sleep(1200);
     const pv = await gun.eval(`(() => { const c = document.getElementById('phone-view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       let other = 0; for (let i = 0; i < d.length; i += 4) { const blk = d[i] === 0 && d[i+1] === 0 && d[i+2] === 0; const amber = d[i] === 232 && d[i+1] === 169 && d[i+2] === 75; if (!blk && !amber) other++; } return other; })()`);
@@ -572,6 +592,10 @@ async function main() {
     const xh = await gun.eval(`(() => { const c = document.getElementById('phone-view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 232 && d[i+1] === 169 && d[i+2] === 75) n++; return n; })()`);
     check('phone view: the fixed centre crosshair exists (raw camera never shown)', xh > 0, `${xh} crosshair pixels`);
+    const pvBox = await gun.eval(`(() => { const w = document.getElementById('phone-view-wrap').getBoundingClientRect(), c = document.getElementById('cam-panel').getBoundingClientRect();
+      return { fills: Math.abs(w.height - c.height) < 3 && Math.abs(w.width - c.width) < 3, camOffShown: getComputedStyle(document.getElementById('cam-off')).display !== 'none', h: Math.round(w.height) }; })()`);
+    check('phone view: the masked view fills the camera panel; the off text is hidden', pvBox.fills && !pvBox.camOffShown, JSON.stringify(pvBox));
+    await gun.screenshot('gun-phone-view.png');
     await gun.clickSelector('#btn-phoneview');
     // live tracking hint from real measurements (the fake camera shows no seals)
     const hint = await gun.waitFor(`(() => { const h = document.getElementById('track-hint'), t = document.getElementById('trigger');
@@ -581,8 +605,11 @@ async function main() {
     check('gun hints: plain-language hint from measurements; never takes taps, never covers the trigger', hint && hint.pe === 'none' && !hint.overlap, JSON.stringify(hint));
     // copy debug text (one tap)
     await gun.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: BASE }).catch(() => {});
+    await openSheet();
+    await gun.screenshot('gun-settings.png');
     await gun.clickSelector('#btn-copy');
     const copied = await gun.waitFor(`document.getElementById('btn-copy').textContent === 'Copied'`, 3000, 50);
+    await closeSheet();
     check('gun: "Copy debug text" copies the debug text in one tap', copied === true);
     // a shot on pointerdown gets the host's verdict; its round trip is measured
     await hostC.clickSelector('#btn-light');
@@ -594,7 +621,7 @@ async function main() {
     const verdict = await gun.waitFor(`/HIT|MISS/.test(document.getElementById('aim-lost').textContent) ? document.getElementById('aim-lost').textContent : null`, 3000, 10);
     await sleep(400);   // still readable 400 ms later (not overwritten by the next camera frame)
     const verdictHeld = await gun.eval(`/HIT|MISS/.test(document.getElementById('aim-lost').textContent)`);
-    await gun.clickSelector('#btn-debug'); await sleep(1200);
+    await openSheet(); await gun.clickSelector('#btn-debug'); await closeSheet(); await sleep(1200);
     const g2 = await gun.eval(`document.getElementById('debug').innerText`);
     const shotRtt = (g2.match(/last shot round trip: ([\d.]+) ms/) || [])[1];
     const peerP2P = (g2.match(/peer rtt \(median of last (\d+)\): ([\d.]+) ms/) || []).slice(1);
@@ -602,7 +629,7 @@ async function main() {
       `verdict ${verdict} (held ${verdictHeld}); last shot round trip ${shotRtt} ms (P2P, localhost, headless: NOT a real-phone figure)`);
     check('gun debug: seals, seal px, hamming, capture, dictionary, fps, detection, transport + peer rtt', ['seals:', 'smallest seal:', 'camera:', 'dictionary:', 'tracking fps:', 'detection ms:', 'transport:', 'peer rtt'].every((k) => g2.includes(k)), g2.split('\n').slice(0, 10).join(' | '));
     report.rtt = { p2pPeerMedianMs: peerP2P[1] ? Number(peerP2P[1]) : null, p2pSamples: peerP2P[0] ? Number(peerP2P[0]) : 0, shotRttMs: shotRtt ? Number(shotRtt) : null };
-    await gun.clickSelector('#btn-debug');
+    await openSheet(); await gun.clickSelector('#btn-debug'); await closeSheet();
     check('no console errors or exceptions on any page', errors.length === 0, errors.length ? errors.join(' | ') : 'none');
     hostC.close(); gun.close();
     // ---- RELAY pair (?transport=relay on both) to measure the relay round trip ----

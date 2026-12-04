@@ -134,3 +134,12 @@ tracking FPS, RTT, transport) — saved by the user into /evidence.
 audio.js synthesises: whisper = band-passed noise burst panned by ghost direction; heartbeat =
 low sine kick, interval mapped to distance; dissolve cry = descending FM tone. All start only
 after an explicit Start button.
+## Step 7 — phone layout (R114–R119)
+`body.gun` is a CSS grid: rows `auto` (status bar), `auto` (zero / trial line, empty
+collapses), `1fr` (camera panel), `auto` (trigger zone), height 100dvh with safe-area
+padding. The camera panel is position: relative; inside it the masked canvas fills the panel
+with object-fit: contain on black, the hint is pinned to the top, the debug text to the
+bottom-left, and the Phone view toggle to the bottom-right. Settings are a bottom sheet
+(fixed, with a dim backdrop) holding the existing buttons and select; gun.js only adds
+open/close and remembers the Phone view choice. The status pill reuses #aim-lost (TRACKING in
+lantern amber, AIM LOST / MISS bone on blood, HIT amber) and #tracking-glow as a dot.
